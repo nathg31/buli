@@ -41,7 +41,7 @@ describe("module boundaries", () => {
   it("finds the sources and the modules", () => {
     expect(files).toContain("App.tsx");
     expect(Object.keys(rust)).toContain("api.rs");
-    expect(moduleIds).toEqual(["git", "ide", "issues", "services", "todos"]);
+    expect(moduleIds).toEqual(["cook", "git", "ide", "issues", "services", "todos"]);
   });
 
   it("a module never imports another module", () => {
@@ -75,7 +75,7 @@ describe("module boundaries", () => {
   });
 
   it("the daemon names its modules only inside modules/", () => {
-    const bad = Object.keys(rust).filter((f) => !f.startsWith("modules/") && /modules::(ide|git_tree|issues|todos|services)\b/.test(rust[f]));
+    const bad = Object.keys(rust).filter((f) => !f.startsWith("modules/") && /modules::(ide|git_tree|issues|todos|services|cook)\b/.test(rust[f]));
     expect(bad).toEqual([]);
   });
 });

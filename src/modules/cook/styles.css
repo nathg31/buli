@@ -1,0 +1,47 @@
+.ck { flex: 1; min-width: 0; display: flex; }
+.ck-list { width: 400px; flex-shrink: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg-sidebar); }
+.ck-head { height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.ck-head h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.012em; }
+.ck-count { font-size: 13px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.ck-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.ck-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 12px; font-size: 13px; color: var(--fg-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ck-chip span { color: var(--fg-4); font-variant-numeric: tabular-nums; }
+.ck-chip:hover { color: var(--fg); }
+.ck-chip.on { background: var(--fg); color: var(--bg); box-shadow: none; }
+.ck-chip.on span { color: color-mix(in srgb, var(--bg) 65%, transparent); }
+.ck-rows { flex: 1; overflow-y: auto; padding: 6px; }
+.ck-row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 10px; border-radius: var(--r-lg); text-align: left; }
+.ck-row + .ck-row { margin-top: 1px; }
+.ck-row:hover { background: var(--bg-hover); }
+.ck-row.on { background: var(--bg-active); }
+.ck-row-top { display: flex; align-items: center; gap: 8px; }
+.ck-row-top .ck-stage { margin-left: auto; }
+.ck-key { font-family: var(--mono); font-size: 12.5px; color: var(--fg-2); }
+.ck-error-icon { display: inline-flex; color: var(--red); }
+.ck-row-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-row-meta { font-size: 12.5px; color: var(--fg-3); }
+.ck-stage { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 10px; font-size: 12px; font-weight: 500; background: var(--bg-muted); color: var(--fg-2); box-shadow: inset 0 0 0 1px var(--line); }
+.ck-stage::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--fg-3); }
+.ck-stage.build::before { background: var(--blue); }
+.ck-stage.ship::before { background: var(--green); }
+.ck-stage.triage::before { background: var(--amber); }
+.ck-foot { height: 34px; flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 0 16px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--fg-3); }
+.ck-zero { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 40px 16px; text-align: center; color: var(--fg-3); }
+.ck-zero b { font-weight: 500; color: var(--fg-2); }
+.ck-zero.big { flex: 1; justify-content: center; margin: 0; }
+
+.ck-detail { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ck-detail-head { padding: 14px 24px 0; display: flex; flex-direction: column; gap: 2px; }
+.ck-detail-head h3 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.018em; }
+.ck-detail-sub { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fg-3); }
+.ck-spacer { flex: 1; }
+.ck-warn { display: flex; align-items: center; gap: 10px; margin: 10px 24px 0; padding: 8px 12px; border-radius: var(--r-lg); background: var(--del-bg); font-size: 13px; }
+.ck-warn svg { flex-shrink: 0; color: var(--red); }
+.ck-tabs { display: flex; gap: 16px; height: 38px; padding: 0 24px; margin-top: 6px; border-bottom: 1px solid var(--line); }
+.ck-tab { position: relative; height: 38px; display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; color: var(--fg-3); }
+.ck-tab:hover { color: var(--fg); }
+.ck-tab.on { color: var(--fg); font-weight: 500; }
+.ck-tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1.5px; background: var(--fg); }
+.ck-tab span { color: var(--fg-4); font-weight: 400; font-variant-numeric: tabular-nums; }
+.ck-pane { flex: 1; overflow-y: auto; padding: 16px 24px 24px; }
+.ck-placeholder { margin: 0; color: var(--fg-3); }

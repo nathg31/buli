@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "ticket": "VOL-1234",
+  "updated_at": "2026-12-13T11:20:00Z",
+  "pull_requests": [
+    {
+      "repo": "cts",
+      "number": 1234,
+      "url": "https://github.com/volubileai/cts/pull/1234",
+      "coderabbit_round": 1,
+      "proposed_reviewers": ["reviewer-a", "reviewer-b"],
+      "reviewers_requested": false,
+      "close_checklist": {
+        "merged": false,
+        "local_branch_deleted": false,
+        "remote_refs_pruned": false,
+        "stashes_dropped": false,
+        "scratch_files_removed": false,
+        "claude_context_committed": false,
+        "no_stacked_pr_left": false
+      }
+    }
+  ]
+}

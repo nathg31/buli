@@ -3,6 +3,7 @@
 //! A module owns its RPC methods, its share of the snapshot and what it does around a session's
 //! creation. The rest of the daemon only goes through [`ALL`]: it never names a module.
 
+pub mod cook;
 pub mod git_tree;
 pub mod ide;
 pub mod issues;
@@ -36,7 +37,7 @@ pub struct Module {
     pub on_disable: fn(&Buli),
 }
 
-pub static ALL: &[&Module] = &[&ide::MODULE, &git_tree::MODULE, &issues::MODULE, &todos::MODULE, &services::MODULE];
+pub static ALL: &[&Module] = &[&ide::MODULE, &git_tree::MODULE, &issues::MODULE, &todos::MODULE, &services::MODULE, &cook::MODULE];
 
 /// The module a method belongs to; `None` for the daemon's own.
 pub fn owner(method: &str) -> Option<&'static Module> {

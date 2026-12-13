@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "ticket": "VOL-1234",
+  "updated_at": "2026-12-13T10:05:00Z",
+  "repos": [
+    {
+      "repo": "cts",
+      "reviewed_sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "production_lines": 142,
+      "reviewers": ["bugs-safety", "reuse", "grid"],
+      "findings": [
+        {
+          "id": "f1",
+          "severity": "🟡",
+          "location": "src/main/java/ai/example/HtmlFilter.java:48",
+          "text": "A page with only empty tags returns a blank line instead of nothing. Fixed, with a test.",
+          "status": "fixed",
+          "fix_sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f001122334"
+        },
+        {
+          "id": "f2",
+          "severity": "⚪",
+          "location": "src/main/java/ai/example/HtmlFilter.java:77",
+          "text": "The tag list is built on every call.",
+          "status": "later",
+          "fix_sha": null
+        }
+      ]
+    }
+  ]
+}

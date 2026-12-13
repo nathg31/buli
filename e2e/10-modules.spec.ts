@@ -6,7 +6,7 @@ test.describe.configure({ mode: "serial" });
 let projectId = "";
 let spaceId = "";
 
-const allOn = { ide: true, git: true, issues: true, todos: true };
+const allOn = { ide: true, git: true, issues: true, todos: true, cook: true };
 const setModules = (value: Record<string, boolean>) => rpc("settings.set", { key: "modules", value });
 
 test.beforeAll(async () => {
@@ -34,9 +34,9 @@ test("Modules: turning Git Tree off in Settings removes it everywhere, Undo brin
   await expect(nav(page, /Issues & feedback/)).toBeVisible();
 
   const settings = await openModulesSettings(page);
-  // The five modules: four on, Services off until it is asked for.
-  await expect(settings.getByRole("switch")).toHaveCount(5);
-  for (const name of ["IDE", "Git Tree", "Issues & feedback", "Notes"]) await expect(settings.getByRole("switch", { name, exact: true })).toHaveAttribute("aria-checked", "true");
+  // The six modules: five on, Services off until it is asked for.
+  await expect(settings.getByRole("switch")).toHaveCount(6);
+  for (const name of ["IDE", "Git Tree", "Issues & feedback", "Notes", "Tickets"]) await expect(settings.getByRole("switch", { name, exact: true })).toHaveAttribute("aria-checked", "true");
   await expect(settings.getByRole("switch", { name: "Services", exact: true })).toHaveAttribute("aria-checked", "false");
 
   await settings.getByRole("switch", { name: "Git Tree", exact: true }).click();
@@ -45,7 +45,7 @@ test("Modules: turning Git Tree off in Settings removes it everywhere, Undo brin
   await expect(settings.locator('[data-module="git"]')).toContainText("Sessions still commit, push and open pull requests.");
   // Behind the dialog the sidebar already follows, without a reload.
   await expect(nav(page, /Git Tree/)).toHaveCount(0);
-  expect((await snapshot()).settings.modules).toEqual({ ide: true, git: false, issues: true, todos: true, services: false });
+  expect((await snapshot()).settings.modules).toEqual({ ide: true, git: false, issues: true, todos: true, services: false, cook: true });
 
   await toast(page).getByRole("button", { name: "Undo" }).click();
   await expect(settings.getByRole("switch", { name: "Git Tree", exact: true })).toHaveAttribute("aria-checked", "true");

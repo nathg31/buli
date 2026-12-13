@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "ticket": "VOL-1234",
+  "updated_at": "2026-12-13T12:40:00Z",
+  "pull_requests": [
+    {
+      "repo": "cts",
+      "number": 1234,
+      "threads": [
+        {
+          "id": "PRRT_kwDOExample0001",
+          "path": "src/main/java/ai/example/HtmlFilter.java",
+          "line": 48,
+          "author": "coderabbitai",
+          "severity": "🟡",
+          "verdict": "take",
+          "reason": "A blank page returns a blank line",
+          "fix_sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f001122334",
+          "reply": "Done in 0f1e2d3.",
+          "reply_posted": true
+        },
+        {
+          "id": "PRRT_kwDOExample0002",
+          "path": "src/main/java/ai/example/HtmlFilter.java",
+          "line": null,
+          "author": "reviewer-a",
+          "severity": "⚪",
+          "verdict": "later",
+          "reason": "Real, but it is not part of the ticket",
+          "fix_sha": null,
+          "reply": "Noted for later.",
+          "reply_posted": false
+        }
+      ]
+    }
+  ]
+}
