@@ -2,10 +2,11 @@ import clsx from "clsx";
 import { ArrowUpRight, Check, CircleAlert, FileCheck2, GitMerge, Inbox, MessageCircleQuestion, Palette, RotateCw, ShieldQuestion, Sparkles, Wrench } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { rpc } from "../api";
-import { layoutQuestion, relTime } from "../lib";
+import { choiceQuestions, choiceTool, layoutQuestion, planTool, relTime } from "../lib";
 import { useQuery, useStore } from "../store";
 import type { Artifact, AttentionItem, AttentionKind, Family, Phase, Project } from "../types";
 import { familyIcons } from "./Avatar";
+import { ChoiceQuestions, PlanChoices } from "./InteractiveCards";
 import { Markdown } from "./Markdown";
 import { PermissionChoices } from "./Transcript";
 
@@ -175,7 +176,25 @@ function Detail({ it, onOpen, advance }: { it: AttentionItem; onOpen: () => void
       </header>
 
       <div className="ib-d-body">
-        {it.kind === "permission" && it.permission && (
+        {it.kind === "permission" && it.permission?.tool === choiceTool && (
+          <ChoiceQuestions questions={choiceQuestions(it.permission.input)} onSend={(answers) => go(rpc("permission.answer", { id: it.permission!.id, allow: true, answers }), "Answers sent — Claude resumed")} />
+        )}
+
+        {it.kind === "permission" && it.permission?.tool === planTool && (
+          <>
+            <div className="ib-quote">
+              <Sparkles size={13} />
+              <Markdown className="ib-md ib-q" text={String(it.permission.input.plan ?? "")} />
+            </div>
+            <PlanChoices
+              className="ib-actions"
+              onApprove={() => go(rpc("permission.answer", { id: it.permission!.id, allow: true }), "Plan approved — Claude continues")}
+              onAskChanges={(note) => go(rpc("permission.answer", { id: it.permission!.id, allow: false, message: note }), "Changes sent — Claude revises the plan")}
+            />
+          </>
+        )}
+
+        {it.kind === "permission" && it.permission && it.permission.tool !== choiceTool && it.permission.tool !== planTool && (
           <>
             <p className="ib-p">
               Claude wants to use <b>{it.permission.tool}</b>.

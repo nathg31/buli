@@ -149,6 +149,10 @@ fn context_summary(r: &Value) -> Value {
 
 const MODES: &[(&str, &str)] = &[("ask", "manual"), ("acceptEdits", "acceptEdits"), ("auto", "auto"), ("plan", "plan"), ("bypass", "bypassPermissions")];
 
+fn mode_key_of(cli_mode: &str) -> Option<&'static str> {
+    MODES.iter().find(|(_, v)| *v == cli_mode).map(|(k, _)| *k).or((cli_mode == "default").then_some("ask"))
+}
+
 /// What an "allow" can remember, from the suggestions Claude Code attaches to a permission
 /// request: allow-rules as `Tool(content)` strings, and whether it offers to accept edits.
 pub fn remember_options(suggestions: &Value) -> Value {
@@ -711,7 +715,10 @@ impl Buli {
 
     /// `remember` makes an allow stick: `"rules"` keeps the rules Claude offered for the whole
     /// project, `"edits"` lets this session edit files without asking again.
-    pub fn answer_permission(&self, request_id: &str, allow: bool, message: Option<&str>, remember: Option<&str>) -> Result<()> {
+    pub fn answer_permission(&self, request_id: &str, allow: bool, message: Option<&str>, remember: Option<&str>, answers: Option<&Value>) -> Result<()> {
+        if answers.is_some_and(|a| !a.as_object().is_some_and(|m| m.values().all(Value::is_string))) {
+            return Err(anyhow!("Answers must be an object of question to answer, as text."));
+        }
         let r = self
             .store
             .row("SELECT id, session_id, input_json, suggestions_json, status, journal_seq FROM permission_requests WHERE id = ?", &[json!(request_id)])?
@@ -750,7 +757,11 @@ impl Buli {
             }
         }
         let response = if allow {
-            let mut v = json!({ "behavior": "allow", "updatedInput": r["input"] });
+            let mut input = r["input"].clone();
+            if let Some(a) = answers {
+                input["answers"] = a.clone();
+            }
+            let mut v = json!({ "behavior": "allow", "updatedInput": input });
             if !updates.is_empty() {
                 v["updatedPermissions"] = json!(updates);
             }
@@ -768,6 +779,12 @@ impl Buli {
         let status = if allow { "allowed" } else { "denied" };
         self.store.exec("UPDATE permission_requests SET status = ?, decided_at = ? WHERE id = ?", &[json!(status), json!(now_ms()), json!(request_id)])?;
         let mut patch = json!({ "status": status });
+        if let Some(a) = answers {
+            patch["answers"] = a.clone();
+        }
+        if let Some(note) = message.filter(|_| !allow) {
+            patch["note"] = json!(note);
+        }
         if !kept.is_empty() {
             let project = self.session(sid)?["projectId"].as_str().unwrap_or_default().to_string();
             for rule in &kept {
@@ -840,6 +857,12 @@ impl Buli {
                     }),
                 );
                 self.emit(json!({ "type": "meta", "sessionId": sid }));
+            }
+            "system" if v["subtype"] == "status" => {
+                if let Some(mode_key) = v["permissionMode"].as_str().and_then(mode_key_of) {
+                    self.store.exec("UPDATE sessions SET permission_mode = ? WHERE id = ?", &[json!(mode_key), json!(sid)])?;
+                    self.changed();
+                }
             }
             "user" => {
                 if v["isReplay"] == true {
@@ -1081,7 +1104,14 @@ impl Buli {
             ],
         )?;
         self.recompute_status(sid)?;
-        self.notify(sid, &format!("Claude asks permission: {tool}"));
+        self.notify(
+            sid,
+            &match tool {
+                "AskUserQuestion" => "Claude has a question for you".to_string(),
+                "ExitPlanMode" => "Claude has a plan to approve".to_string(),
+                _ => format!("Claude asks permission: {tool}"),
+            },
+        );
         self.changed();
         Ok(())
     }

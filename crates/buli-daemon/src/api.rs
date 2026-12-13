@@ -155,7 +155,7 @@ pub async fn dispatch(buli: &Core, method: &str, p: &Value) -> Result<Value> {
             buli.draft_set(need(p, "sessionId")?, p["text"].as_str().unwrap_or(""), &attachments)?;
             json!({})
         }
-        "permission.answer" => { buli.answer_permission(need(p, "id")?, p["allow"] == true, str_of(p, "message"), str_of(p, "remember"))?; json!({}) }
+        "permission.answer" => { buli.answer_permission(need(p, "id")?, p["allow"] == true, str_of(p, "message"), str_of(p, "remember"), Some(&p["answers"]).filter(|a| !a.is_null()))?; json!({}) }
         "permission.rules" => json!(buli.permission_rules(need(p, "projectId")?)?),
         "permission.removeRule" => { buli.permission_rule_remove(need(p, "projectId")?, need(p, "rule")?)?; json!({}) }
         "question.answer" => {

@@ -138,7 +138,22 @@ function simLabel(name: string, i: Record<string, unknown>): string {
   return "Used the simulator";
 }
 
-const answered = (it: JournalItem) => it.kind === "permission" && it.payload.status !== "pending";
+export const choiceTool = "AskUserQuestion";
+export const planTool = "ExitPlanMode";
+const hasOwnCard = (tool: unknown) => tool === choiceTool || tool === planTool;
+
+const answered = (it: JournalItem) => it.kind === "permission" && it.payload.status !== "pending" && !hasOwnCard(it.payload.tool);
+
+export interface ChoiceQuestion {
+  question: string;
+  header?: string;
+  multiSelect?: boolean;
+  options: { label: string; description?: string }[];
+}
+
+export const choiceQuestions = (input: Record<string, unknown> | undefined): ChoiceQuestion[] => (Array.isArray(input?.questions) ? (input.questions as ChoiceQuestion[]) : []);
+
+export const joinAnswer = (picked: string[], own: string) => [...picked, own.trim()].filter(Boolean).join(", ");
 
 /** A step in words: Claude's own description when it gave one, else a phrase built from the tool and its target. */
 export function stepLabel(name: string, input: Record<string, unknown> | undefined): string {
@@ -220,7 +235,7 @@ export function groupTranscript(items: JournalItem[]): TranscriptBlock[] {
   for (const it of items) if (it.kind === "tool_result") results.set(it.payload.toolUseId, it);
   const isTool = (it: JournalItem) => {
     const name = String(it.payload.name ?? "");
-    return it.kind === "tool_use" && (!name.startsWith("mcp__buli__") || SIM_TOOL.test(name));
+    return it.kind === "tool_use" && !hasOwnCard(name) && (!name.startsWith("mcp__buli__") || SIM_TOOL.test(name));
   };
   // moreWork[i]: an action follows row i before anything else that stands on its own.
   const moreWork: boolean[] = new Array(items.length).fill(false);

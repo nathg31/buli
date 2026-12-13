@@ -566,3 +566,73 @@ test("overview: the composer starts a session with its first message and options
   await page.getByRole("complementary", { name: "Session details" }).getByRole("button", { name: "Strategy" }).click();
   await expect(home).toBeVisible();
 });
+
+test("Claude asks choice questions: pick one, pick several, or write my own answer", async ({ page }) => {
+  await strategy(page);
+  await newSession(page, "Choices");
+  await send(page, "[[askq]]");
+  const card = page.getByRole("group", { name: "Questions from Claude" });
+  await expect(card).toContainText("Which colour?");
+  await expect(card).toContainText("Which days?");
+  const sendAnswers = card.getByRole("button", { name: "Send answers" });
+  await card.getByRole("button", { name: /^Blue/ }).click();
+  await card.getByRole("button", { name: /^Mon/ }).click();
+  await card.getByRole("button", { name: /^Wed/ }).click();
+  await card.getByRole("button", { name: /^Mon/ }).click();
+  await card.getByRole("button", { name: /^Mon/ }).click();
+  await expect(card.getByRole("button", { name: /^Mon/ })).toHaveAttribute("aria-pressed", "true");
+  await sendAnswers.click();
+  await expect(page.locator(".m-text").last()).toHaveText('Your questions have been answered: "Which colour?"="Blue", "Which days?"="Mon, Wed".');
+  await expect(card).toContainText("Your answer Blue");
+  await expect(card.getByRole("button", { name: "Send answers" })).toHaveCount(0);
+  await idle(page);
+
+  await send(page, "[[askq]] again");
+  const second = page.getByRole("group", { name: "Questions from Claude" }).last();
+  await second.getByRole("button", { name: /^Red/ }).click();
+  await second.getByRole("textbox", { name: "Your own answer to: Which colour?" }).fill("Green");
+  await expect(second.getByRole("button", { name: /^Red/ })).toHaveAttribute("aria-pressed", "false");
+  await expect(second.getByRole("button", { name: "Send answers" })).toBeDisabled();
+  await second.getByRole("button", { name: /^Fri/ }).click();
+  await second.getByRole("button", { name: "Send answers" }).click();
+  await expect(page.locator(".m-text").last()).toHaveText('Your questions have been answered: "Which colour?"="Green", "Which days?"="Fri".');
+  await idle(page);
+});
+
+test("Claude plans: ask for changes from Needs review, then approve in the session", async ({ page }) => {
+  await strategy(page);
+  await newSession(page, "Planning");
+  const mode = page.locator(".cbtn[aria-label='Permissions']");
+  await expect(mode).toHaveText("Manual");
+  await send(page, "[[enterplan]]");
+  await expect(mode).toHaveText("Plan");
+  await idle(page);
+
+  await send(page, "[[exitplan]]");
+  const card = page.getByRole("group", { name: "Plan to approve" });
+  await expect(card).toContainText("Add the link helper");
+  await expect(mode).toHaveText("Plan");
+  await page.locator(".sidebar .rail-btn[aria-label=\"Needs review\"]").click();
+  const inbox = page.getByRole("region", { name: "Needs review" });
+  await inbox.locator(".ib-row", { hasText: "Planning" }).click();
+  const detail = inbox.locator(".ib-d");
+  await expect(detail).toContainText("Add the link helper");
+  await detail.getByRole("button", { name: "Ask for changes" }).click();
+  await detail.getByRole("textbox", { name: "What should change?" }).fill("Split step 2 in two");
+  await detail.getByRole("button", { name: "Send changes" }).click();
+  await expect(toast(page)).toHaveText("Changes sent — Claude revises the plan");
+
+  await open(page, "Planning");
+  await expect(page.locator(".m-text").last()).toHaveText("Plan to revise: Split step 2 in two");
+  await expect(card.first()).toContainText("Changes asked");
+  await expect(card.first()).toContainText("Split step 2 in two");
+  await idle(page);
+
+  await send(page, "[[exitplan]] again");
+  await expect(card).toHaveCount(2);
+  await card.last().getByRole("button", { name: "Approve plan" }).click();
+  await expect(page.locator(".m-text").last()).toHaveText("Plan approved.");
+  await expect(card.last()).toContainText("Approved");
+  await expect(mode).toHaveText("Manual");
+  await idle(page);
+});

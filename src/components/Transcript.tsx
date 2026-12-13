@@ -3,10 +3,11 @@ import clsx from "clsx";
 import { ChevronRight, FilePen, FileText, LayoutTemplate, ListChecks, Search, ShieldQuestion, Terminal, Wrench } from "lucide-react";
 import { memo, useEffect, useMemo, useState } from "react";
 import { rpc, statPaths } from "../api";
-import { duration, groupTranscript, layoutQuestion, type ToolStep } from "../lib";
+import { choiceTool, duration, groupTranscript, layoutQuestion, planTool, type ToolStep } from "../lib";
 import { useStore } from "../store";
 import { phases, type Attachment, type Excerpt, type JournalItem, type Remember } from "../types";
 import { AttachmentChip } from "./AttachmentChip";
+import { ChoiceCard, PlanCard } from "./InteractiveCards";
 import { Markdown } from "./Markdown";
 
 const toolIcon = { read: FileText, edit: FilePen, bash: Terminal, search: Search, other: Wrench, note: Wrench, asked: ShieldQuestion };
@@ -223,6 +224,8 @@ function Row({ it, missing, onOpenArtifact, onResume }: { it: JournalItem; missi
       );
     }
     case "permission":
+      if (p.tool === choiceTool) return <ChoiceCard it={it} />;
+      if (p.tool === planTool) return <PlanCard it={it} />;
       return <PermissionCard it={it} />;
     case "question":
       return <QuestionCard it={it} />;
