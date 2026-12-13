@@ -1861,6 +1861,21 @@ async fn a_session_cannot_reach_sessions_outside_its_family() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_child_that_failed_to_start_no_longer_counts_as_live() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let failed_child = start_child(&t.buli, &parent, "Child 1", "[[fail]]").await;
+    for n in 2..=6 {
+        start_child(&t.buli, &parent, &format!("Child {n}"), "go").await;
+    }
+    wait_for("failed child in error", || t.buli.store.scalar_i64("SELECT COUNT(*) FROM sessions WHERE id = ? AND status = 'error'", &[json!(failed_child)]).unwrap() == 1).await;
+    start_child(&t.buli, &parent, "Child 7", "go").await;
+    let refused = mcp_tool(&t.buli, &parent, "start_session", json!({ "title": "Child 8", "prompt": "go" })).await.unwrap_err();
+    assert!(refused.contains("still live"), "{refused}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_seventh_live_child_is_refused_until_one_is_done_or_archived() {
     let t = boot().await;
     let (_, section) = general_space(&t.buli).await;
