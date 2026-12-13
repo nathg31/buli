@@ -358,8 +358,8 @@ async fn the_ticket_lists_the_sessions_working_inside_its_folder() {
 
 async fn watch_screen(t: &T) -> tokio::sync::broadcast::Receiver<Value> {
     rpc(&t.buli, "cook.watch", json!({ "spaceId": t.space })).await;
-    let events = t.buli.bus.subscribe();
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut events = t.buli.bus.subscribe();
+    events_during(&mut events, Duration::from_millis(1000)).await;
     events
 }
 
