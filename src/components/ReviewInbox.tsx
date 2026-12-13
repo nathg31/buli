@@ -29,6 +29,9 @@ const kindLabel: Record<AttentionKind, string> = {
   read: "Answer ready",
 };
 
+const attentionIcon = (it: AttentionItem) => (it.permission?.tool === choiceTool ? MessageCircleQuestion : it.permission?.tool === planTool ? FileCheck2 : kindIcon[it.kind]);
+const attentionLabel = (it: AttentionItem) => (it.permission?.tool === choiceTool ? "Claude is asking" : it.permission?.tool === planTool ? "Plan to approve" : kindLabel[it.kind]);
+
 /** Everything that is blocked on you, across the project — each item can be resolved right here. */
 export function ReviewInbox({ project, families, onOpen }: { project: Project; families: Family[]; onOpen: (sessionId: string, phase?: Phase) => void }) {
   const q = useQuery<AttentionItem[]>("attention.list", { projectId: project.id });
@@ -93,7 +96,7 @@ export function ReviewInbox({ project, families, onOpen }: { project: Project; f
         </div>
         <div className="ib-rows" ref={listRef} role="listbox" aria-label="Items waiting on you">
           {shown.map((it) => {
-            const I = kindIcon[it.kind];
+            const I = attentionIcon(it);
             return (
               <button key={it.id} role="option" aria-selected={it.id === sel?.id} className={clsx("ib-row", it.id === sel?.id && "on", it.kind)} onClick={() => setSelId(it.id)}>
                 <span className="ib-ic">
@@ -106,7 +109,7 @@ export function ReviewInbox({ project, families, onOpen }: { project: Project; f
                   </span>
                   <span className="ib-ask">{it.ask}</span>
                   <span className="ib-meta">
-                    {kindLabel[it.kind]} · {it.session.familyName} · {it.session.sectionStage ? `v${it.session.sectionTitle}` : it.session.sectionTitle}
+                    {attentionLabel(it)} · {it.session.familyName} · {it.session.sectionStage ? `v${it.session.sectionTitle}` : it.session.sectionTitle}
                   </span>
                 </span>
               </button>
@@ -146,7 +149,7 @@ function Detail({ it, onOpen, advance }: { it: AttentionItem; onOpen: () => void
   const { act } = useStore();
   const [text, setText] = useState("");
   const [changing, setChanging] = useState(false);
-  const I = kindIcon[it.kind];
+  const I = attentionIcon(it);
   const sid = it.session.id;
   /** Run an action; on success move on to the next item. */
   const go = async (p: Promise<unknown>, ok?: string) => {
@@ -158,7 +161,7 @@ function Detail({ it, onOpen, advance }: { it: AttentionItem; onOpen: () => void
     <div className="ib-d">
       <header className="ib-d-head">
         <span className={clsx("ib-kind", it.kind)}>
-          <I size={13} strokeWidth={1.75} /> {kindLabel[it.kind]}
+          <I size={13} strokeWidth={1.75} /> {attentionLabel(it)}
         </span>
         <h3>{it.session.title}</h3>
         <div className="ib-d-sub">
