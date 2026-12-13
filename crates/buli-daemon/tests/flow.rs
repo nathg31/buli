@@ -2364,3 +2364,80 @@ async fn an_idle_process_is_kept_while_its_background_command_runs() {
     buli.reap_idle();
     assert!(!buli.agents.is_alive(&child), "nothing runs any more");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hook_endpoint_needs_the_token_and_asks_only_for_commands_that_need_a_click() {
+    let t = boot().await;
+    let base = t.buli.base_url.read().clone();
+    let (_, section) = general_space(&t.buli).await;
+    let sid = new_session(&t.buli, &section, "Hook").await;
+    let post = |token: Option<&str>, body: Value| {
+        let mut args = vec!["-s".to_string(), "-o".into(), "/dev/stderr".into(), "-w".into(), "%{http_code}".into(), "-X".into(), "POST".into(), format!("{base}/hook/{sid}"), "-H".into(), "content-type: application/json".into(), "-d".into(), body.to_string()];
+        if let Some(tk) = token {
+            args.extend(["-H".into(), format!("Authorization: Bearer {tk}")]);
+        }
+        let out = std::process::Command::new("curl").args(&args).output().unwrap();
+        (String::from_utf8_lossy(&out.stdout).to_string(), serde_json::from_slice::<Value>(&out.stderr).unwrap_or(Value::Null))
+    };
+    let push = json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "git push origin main" } });
+    assert_eq!(post(None, push.clone()).0, "401");
+    assert_eq!(post(Some("wrong"), push.clone()).0, "401");
+    let (code, answer) = post(Some("test-token"), push);
+    assert_eq!(code, "200");
+    assert_eq!(answer["hookSpecificOutput"]["permissionDecision"], "ask");
+    assert_eq!(answer["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+    assert_eq!(answer["hookSpecificOutput"]["permissionDecisionReason"], "Push to approve");
+    assert_eq!(post(Some("test-token"), json!({ "tool_name": "Bash", "tool_input": { "command": "git status" } })), ("200".to_string(), json!({})));
+    assert_eq!(post(Some("test-token"), json!({ "tool_name": "Bash" })), ("200".to_string(), json!({})));
+    assert_eq!(post(Some("test-token"), json!({})), ("200".to_string(), json!({})));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_starts_with_the_click_hook_except_in_an_ephemeral_chat() {
+    let t = boot().await;
+    let (space, section) = general_space(&t.buli).await;
+    let sid = new_session(&t.buli, &section, "Settings").await;
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "[[settings]]" })).await;
+    replied(&t.buli, &sid, "Settings: ").await;
+    let reply = journal(&t.buli, &sid).into_iter().filter(|r| r["kind"] == "text").last().unwrap()["payload"]["text"].as_str().unwrap().to_string();
+    let settings: Value = serde_json::from_str(reply.strip_prefix("Settings: ").unwrap()).unwrap();
+    let base = t.buli.base_url.read().clone();
+    assert_eq!(
+        settings["hooks"]["PreToolUse"],
+        json!([{ "matcher": "Bash", "hooks": [{ "type": "http", "url": format!("{base}/hook/{sid}"), "headers": { "Authorization": "Bearer test-token" } }] }])
+    );
+
+    let chat = rpc(&t.buli, "ephemeral.create", json!({ "spaceId": space })).await["id"].as_str().unwrap().to_string();
+    rpc(&t.buli, "session.send", json!({ "id": chat, "text": "[[settings]]" })).await;
+    replied(&t.buli, &chat, "Settings: ").await;
+    let reply = journal(&t.buli, &chat).into_iter().filter(|r| r["kind"] == "text").last().unwrap()["payload"]["text"].as_str().unwrap().to_string();
+    assert!(!reply.contains("hooks"), "{reply}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_push_asks_for_a_click_with_no_way_to_remember_it() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let sid = new_session(&t.buli, &section, "Push").await;
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "[[bash:git push origin main]]" })).await;
+    wait_for("permission row", || perm_count(&t.buli, &sid) == 1).await;
+    let row = journal(&t.buli, &sid).into_iter().find(|r| r["kind"] == "permission").unwrap();
+    assert_eq!(row["payload"]["clickLabel"], "Push to approve");
+    assert_eq!(row["payload"]["remember"], json!({ "rules": [], "edits": false }));
+    let item = rpc(&t.buli, "attention.list", json!({})).await.as_array().unwrap().iter().find(|i| i["kind"] == "permission").unwrap().clone();
+    assert_eq!(item["permission"]["clickLabel"], "Push to approve");
+    assert_eq!(item["permission"]["remember"], json!({ "rules": [], "edits": false }));
+    let rid = row["payload"]["requestId"].as_str().unwrap().to_string();
+    assert!(rpc_err(&t.buli, "permission.answer", json!({ "id": rid, "allow": true, "remember": "rules" })).await.contains("offered no rule"));
+
+    rpc(&t.buli, "permission.answer", json!({ "id": rid, "allow": true })).await;
+    replied(&t.buli, &sid, "Ran git push origin main.").await;
+    let rules = rpc(&t.buli, "permission.rules", json!({ "projectId": t.buli.session(&sid).unwrap()["projectId"] })).await;
+    assert_eq!(rules, json!([]));
+
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "[[bash:pnpm lint]]" })).await;
+    wait_for("second permission row", || perm_count(&t.buli, &sid) == 2).await;
+    let row = journal(&t.buli, &sid).into_iter().filter(|r| r["kind"] == "permission").last().unwrap();
+    assert_eq!(row["payload"]["clickLabel"], Value::Null);
+    assert_eq!(row["payload"]["remember"]["rules"], json!(["Bash(pnpm lint)"]));
+}

@@ -31,6 +31,7 @@ impl Buli {
                 let mut p = p;
                 p["remember"] = crate::agent::remember_options(&p["suggestions"]);
                 p.as_object_mut().map(|o| o.remove("suggestions"));
+                p["clickLabel"] = json!(crate::gates::gate_for_tool_call(p["tool"].as_str().unwrap_or_default(), &p["input"]).map(crate::gates::Gate::label));
                 let ask = match p["tool"].as_str().unwrap_or("tool") {
                     "AskUserQuestion" => "Answer Claude's questions".to_string(),
                     "ExitPlanMode" => "Approve Claude's plan or ask for changes".to_string(),

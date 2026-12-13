@@ -13,6 +13,7 @@ pub mod custom_commands;
 pub mod domain;
 pub mod ephemeral;
 pub mod files;
+pub mod gates;
 pub mod git;
 pub mod integrations;
 pub mod mcp;

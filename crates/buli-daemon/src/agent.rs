@@ -392,7 +392,7 @@ impl Buli {
     /// plus Sentry's read-only ones when the session's space is set up for Sentry.
     pub fn mcp_config(&self, s: &Value) -> (Value, Vec<String>) {
         let session_id = s["id"].as_str().unwrap_or_default();
-        let auth = json!({ "Authorization": format!("Bearer {}", self.cfg.token) });
+        let auth = self.bearer_headers();
         let base = self.base_url.read().clone();
         let mut servers = json!({ "buli": { "type": "http", "url": format!("{base}/mcp/{session_id}"), "headers": auth } });
         let mut allowed = vec!["mcp__buli".to_string()];
@@ -402,6 +402,10 @@ impl Buli {
             allowed.extend(sentry.read_only_tools.iter().map(|t| format!("mcp__sentry__{t}")));
         }
         (json!({ "mcpServers": servers }), allowed)
+    }
+
+    fn bearer_headers(&self) -> Value {
+        json!({ "Authorization": format!("Bearer {}", self.cfg.token) })
     }
 
     async fn ensure_process(self: &Arc<Self>, session_id: &str) -> Result<()> {
@@ -460,6 +464,10 @@ impl Buli {
         let mut settings = json!({});
         if !rules.is_empty() {
             settings["permissions"] = json!({ "allow": rules });
+        }
+        if !ephemeral {
+            let url = format!("{}/hook/{}", self.base_url.read(), s["id"].as_str().unwrap_or_default());
+            settings["hooks"] = json!({ "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "http", "url": url, "headers": self.bearer_headers() }] }] });
         }
         if s["fast"].as_i64().unwrap_or(0) == 1 {
             settings["fastMode"] = json!(true);
@@ -1110,10 +1118,12 @@ impl Buli {
         }
         let turn = self.ensure_turn(sid)?;
         let description = req["description"].as_str().unwrap_or("");
+        let gate = crate::gates::gate_for_tool_call(tool, &req["input"]);
+        let suggestions = if gate.is_some() { json!([]) } else { req["permission_suggestions"].clone() };
         let row = self.journal_append(
             sid,
             "permission",
-            json!({ "requestId": request_id, "tool": tool, "input": req["input"], "description": description, "status": "pending", "remember": remember_options(&req["permission_suggestions"]) }),
+            json!({ "requestId": request_id, "tool": tool, "input": req["input"], "description": description, "status": "pending", "remember": remember_options(&suggestions), "clickLabel": gate.map(crate::gates::Gate::label) }),
             None,
             Some(&turn),
         )?;
@@ -1124,7 +1134,7 @@ impl Buli {
                 json!(sid),
                 json!(tool),
                 json!(req["input"].to_string()),
-                json!(req["permission_suggestions"].to_string()),
+                json!(suggestions.to_string()),
                 json!(description),
                 json!(now_ms()),
                 row.map(|r| r["seq"].clone()).unwrap_or(Value::Null),

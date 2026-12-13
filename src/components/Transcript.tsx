@@ -246,17 +246,17 @@ function PermissionCard({ it }: { it: JournalItem }) {
       <div className="ask-head">
         <ShieldQuestion size={14} strokeWidth={1.75} />
         Claude wants to use <b>{p.tool}</b>
-        {p.status !== "pending" && <span className="ask-status">{done}</span>}
+        {p.status !== "pending" ? <span className="ask-status">{done}</span> : p.clickLabel && <span className="ask-status">{p.clickLabel}</span>}
       </div>
       {detail && <pre className="ask-detail">{String(detail)}</pre>}
       {input.content && typeof input.content === "string" && <pre className="ask-detail dim">{input.content.slice(0, 600)}</pre>}
-      {p.status === "pending" && <PermissionChoices remember={p.remember} answer={answer} />}
+      {p.status === "pending" && <PermissionChoices remember={p.remember} gated={Boolean(p.clickLabel)} answer={answer} />}
     </div>
   );
 }
 
 /** Allow once, allow and remember (when Claude offers something to remember), or deny. */
-export function PermissionChoices({ remember, answer, className = "ask-actions" }: { remember?: Remember; answer: (allow: boolean, remember?: "rules" | "edits" | "auto") => void; className?: string }) {
+export function PermissionChoices({ remember, gated, answer, className = "ask-actions" }: { remember?: Remember; gated?: boolean; answer: (allow: boolean, remember?: "rules" | "edits" | "auto") => void; className?: string }) {
   const rules = remember?.rules ?? [];
   return (
     <>
@@ -274,9 +274,11 @@ export function PermissionChoices({ remember, answer, className = "ask-actions" 
             Allow all edits
           </button>
         )}
-        <button className="btn sm" onClick={() => answer(true, "auto")} title="Switches this session to Auto: Claude works without asking, and its safety checks stop what looks risky">
-          Don’t ask again
-        </button>
+        {!gated && (
+          <button className="btn sm" onClick={() => answer(true, "auto")} title="Switches this session to Auto: Claude works without asking, and its safety checks stop what looks risky">
+            Don’t ask again
+          </button>
+        )}
         <button className="btn sm" onClick={() => answer(false)}>
           Deny
         </button>

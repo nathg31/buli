@@ -12,6 +12,7 @@
 //   [[bash:CMD]] ask permission for a Bash command (unless a rule or the mode allows it)
 //   [[argv]]   say the arguments this process was started with
 //   [[background]] start a background command that ends by itself, and a turn follows it
+//   [[settings]] reply with the --settings JSON it was started with
 // Phase instructions from Buli ("[Buli · phase: …]") make it produce that phase's artifacts.
 import fs from "node:fs";
 import path from "node:path";
@@ -274,6 +275,8 @@ async function turn(text) {
       reply = process.env[name] === undefined ? `${name} is not set` : `${name} is set (${process.env[name].length} characters)`;
     } else if (text.includes("[[silent]]")) {
       reply = "";
+    } else if (text.includes("[[settings]]")) {
+      reply = `Settings: ${arg("--settings") ?? "(none)"}`;
     } else if (text.includes("[[sys]]")) {
       reply = `System prompt: ${arg("--append-system-prompt") ?? "(none)"}`;
     } else if (text.includes("[[askq]]")) {

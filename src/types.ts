@@ -388,7 +388,7 @@ export interface AttentionItem {
   kind: AttentionKind;
   ask: string;
   session: Session & { familyId: string; familyName: string; spaceKind: string; projectId: string; sectionTitle: string; sectionStage: Stage | null };
-  permission?: { id: string; tool: string; input: Record<string, unknown>; description: string | null; remember?: Remember };
+  permission?: { id: string; tool: string; input: Record<string, unknown>; description: string | null; remember?: Remember; clickLabel?: string | null };
   question?: { id: string; text: string; options: string[] };
   error?: { summary: string; log: string[] };
   review?: Review;
