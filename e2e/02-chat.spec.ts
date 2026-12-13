@@ -195,6 +195,25 @@ test("always allow: the rule is kept for the project, and can be removed in Sett
   await idle(page);
 });
 
+test("a push needs my click: labelled in the card and in Needs review, nothing to remember", async ({ page }) => {
+  await strategy(page);
+  await newSession(page, "Push gate");
+  await send(page, "[[bash:git push origin main]]");
+  const card = page.getByRole("group", { name: "Permission request" });
+  await expect(card).toContainText("Push to approve");
+  await expect(card.getByRole("button", { name: "Allow once" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Always allow" })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Don’t ask again" })).toHaveCount(0);
+  await page.locator(".sidebar .rail-btn[aria-label=\"Needs review\"]").click();
+  const pushRow = page.getByRole("region", { name: "Needs review" }).locator(".ib-row", { hasText: "Push gate" });
+  await expect(pushRow).toContainText("Push to approve");
+  await expect(pushRow).not.toContainText("Permission needed");
+  await open(page, "Push gate");
+  await card.getByRole("button", { name: "Deny" }).click();
+  await expect(page.locator(".m-text").last()).toContainText("The command was declined");
+  await idle(page);
+});
+
 test("allow all edits, and the permission mode menu", async ({ page }) => {
   await strategy(page);
   await newSession(page, "Edits mode");

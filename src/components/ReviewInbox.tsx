@@ -30,7 +30,7 @@ const kindLabel: Record<AttentionKind, string> = {
 };
 
 const attentionIcon = (it: AttentionItem) => (it.permission?.tool === choiceTool ? MessageCircleQuestion : it.permission?.tool === planTool ? FileCheck2 : kindIcon[it.kind]);
-const attentionLabel = (it: AttentionItem) => (it.permission?.tool === choiceTool ? "Claude is asking" : it.permission?.tool === planTool ? "Plan to approve" : kindLabel[it.kind]);
+const attentionLabel = (it: AttentionItem) => (it.permission?.clickLabel ?? (it.permission?.tool === choiceTool ? "Claude is asking" : it.permission?.tool === planTool ? "Plan to approve" : kindLabel[it.kind]));
 
 /** Everything that is blocked on you, across the project — each item can be resolved right here. */
 export function ReviewInbox({ project, families, onOpen }: { project: Project; families: Family[]; onOpen: (sessionId: string, phase?: Phase) => void }) {
@@ -206,6 +206,7 @@ function Detail({ it, onOpen, advance }: { it: AttentionItem; onOpen: () => void
             <PermissionChoices
               className="ib-actions"
               remember={it.permission.remember}
+              gated={Boolean(it.permission.clickLabel)}
               answer={(allow, remember) => go(rpc("permission.answer", { id: it.permission!.id, allow, remember }), !allow ? "Denied" : remember === "rules" ? "Always allowed in this project" : remember === "edits" ? "Edits allowed for this session" : remember === "auto" ? "This session no longer asks" : "Allowed — Claude continues")}
             />
           </>

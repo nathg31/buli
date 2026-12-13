@@ -81,6 +81,13 @@ async fn mcp(State(buli): State<Core>, Path(session_id): Path<String>, headers: 
     }
 }
 
+async fn hook(State(buli): State<Core>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    if !authorized(&buli, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(crate::gates::hook_answer(&body)).into_response()
+}
+
 /// Where the browser lands after an OAuth sign-in. No bearer token here: the one-time `state`
 /// issued when the sign-in started is what proves the request is ours.
 async fn oauth_callback(State(buli): State<Core>, Query(q): Query<HashMap<String, String>>) -> Response {
@@ -132,6 +139,7 @@ pub fn router(buli: Core) -> Router {
         // A little headroom over the limit so oversize uploads get a readable error, not a bare 413.
         .route("/upload", post(upload).layer(DefaultBodyLimit::max(crate::attachments::MAX_UPLOAD_BYTES + 1024 * 1024)))
         .route("/mcp/{session_id}", post(mcp).get(|| async { StatusCode::METHOD_NOT_ALLOWED }))
+        .route("/hook/{session_id}", post(hook))
         .route("/mcp-proxy/sentry/{session_id}", axum::routing::any(sentry_proxy))
         .route("/oauth/callback", get(oauth_callback))
         .layer(CorsLayer::new().allow_origin(Any).allow_headers(Any).allow_methods(Any))
