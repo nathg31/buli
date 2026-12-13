@@ -1728,9 +1728,6 @@ async fn session_mode_follows_the_cli_through_a_plan_and_a_restart() {
     assert_eq!(rpc(&t.buli, "session.get", json!({ "id": sid })).await["meta"]["permissionMode"], "plan");
 }
 
-// ---------------------------------------------------------------------------------------------
-// Session tools: a session starts, messages and reads the sessions it started
-
 async fn mcp_tool(buli: &Core, sid: &str, tool: &str, args: Value) -> Result<String, String> {
     let url = format!("{}/mcp/{sid}", buli.base_url.read().clone());
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } }).to_string();
