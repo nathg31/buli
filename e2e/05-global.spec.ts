@@ -488,6 +488,15 @@ test("settings: theme, notifications and the background service", async ({ page 
   await st.getByRole("button", { name: "Light" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
+  const defaultModel = st.getByRole("combobox", { name: "Model for new sessions" });
+  await expect(defaultModel).toHaveValue("opusplan");
+  await defaultModel.selectOption("sonnet");
+  await expect(defaultModel).toHaveValue("sonnet");
+  expect((await snapshot()).settings.defaultModel).toBe("sonnet");
+  await defaultModel.selectOption("opusplan");
+  await expect(defaultModel).toHaveValue("opusplan");
+  expect((await snapshot()).settings.defaultModel).toBe("opusplan");
+
   const notif = st.getByRole("checkbox", { name: /Notify me when Claude finishes/ });
   await expect(notif).toBeChecked();
   await notif.click();

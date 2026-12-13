@@ -5,7 +5,7 @@ import { rpc } from "../api";
 import { ago, dateLabel, tokens } from "../lib";
 import { allModules, moduleOn } from "../modules/registry";
 import { useQuery, useStore } from "../store";
-import { DEFAULT_WORKTREE_COPY, permissionModes, type AgentRow, type AgentStatus, type Integration, type Project } from "../types";
+import { DEFAULT_WORKTREE_COPY, models, permissionModes, type AgentRow, type AgentStatus, type Integration, type Project } from "../types";
 import { InlineText } from "./Markdown";
 import { COMPACT_WINDOWS } from "./ContextView";
 import { ProjectMark, projectIconFromFile } from "./Sidebar";
@@ -569,6 +569,20 @@ function GeneralPane() {
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="st-sub">
+        <h3>Model for new sessions</h3>
+        <div className="ns-field">
+          <select className="is-select" value={snap.settings.defaultModel} onChange={(e) => act(rpc("settings.set", { key: "defaultModel", value: e.target.value }))} aria-label="Model for new sessions">
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name} · {m.desc}
+              </option>
+            ))}
+          </select>
+        </div>
+        <p className="rules-p">Sessions that already exist keep their own model.</p>
       </div>
 
       <div className="st-sub">

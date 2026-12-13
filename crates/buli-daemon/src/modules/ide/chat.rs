@@ -28,7 +28,7 @@ impl Buli {
                 section["id"].clone(),
                 json!(if co.dir.is_some() { co.branch.clone() } else { git::current_branch(&co.repo).await.unwrap_or_default() }),
                 json!(new_uuid()),
-                json!(str_of(p, "model").unwrap_or("opus")),
+                json!(str_of(p, "model").map(String::from).unwrap_or_else(|| self.default_model())),
                 json!(str_of(p, "effort").unwrap_or("medium")),
                 json!(p["fast"].as_bool().unwrap_or(false)),
                 json!(self.checked_mode(str_of(p, "permissionMode"))?.unwrap_or_else(|| self.default_permission_mode())),

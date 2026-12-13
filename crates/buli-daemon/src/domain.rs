@@ -72,6 +72,7 @@ impl Buli {
                 "ui": self.store.setting("ui").unwrap_or(json!({})),
                 "notifications": self.store.setting("notifications").unwrap_or(json!(true)),
                 "permissionMode": self.default_permission_mode(),
+                "defaultModel": self.default_model(),
                 "allowBypass": self.allow_bypass(),
                 "autoCompactWindow": self.auto_compact_window(),
                 "modules": self.modules_state(),
@@ -428,7 +429,7 @@ impl Buli {
                 json!(branch),
                 json!(base),
                 json!(new_uuid()),
-                json!(str_of(p, "model").unwrap_or("opus")),
+                json!(str_of(p, "model").map(String::from).unwrap_or_else(|| self.default_model())),
                 json!(str_of(p, "effort").unwrap_or("medium")),
                 json!(p["fast"].as_bool().unwrap_or(false)),
                 json!(self.checked_mode(str_of(p, "permissionMode"))?.unwrap_or_else(|| self.default_permission_mode())),
@@ -452,6 +453,10 @@ impl Buli {
             Some(m @ ("ask" | "acceptEdits" | "auto")) => m.to_string(),
             _ => "auto".into(),
         }
+    }
+
+    pub fn default_model(&self) -> String {
+        self.store.setting("defaultModel").and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| "opusplan".into())
     }
 
     /// Bypass skips every permission check, so it is offered only once turned on in Settings.

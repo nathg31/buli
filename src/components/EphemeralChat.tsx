@@ -75,7 +75,7 @@ export function EphemeralChat({ family, onClose }: { family: Family; onClose: ()
           </div>
         )}
         <div className="ichat-foot">
-          {chat ? <ChatComposer key={chat.id} chat={chat} onSend={send} placeholder="Ask anything…" /> : <Composer key={chatId ?? "new"} onSend={send} placeholder="Ask anything…" autoFocus />}
+          {chat ? <ChatComposer key={chat.id} chat={chat} onSend={send} placeholder="Ask anything…" /> : <Composer key={chatId ?? "new"} startModel="opus" onSend={send} placeholder="Ask anything…" autoFocus />}
         </div>
       </div>
     </div>
