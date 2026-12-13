@@ -1922,3 +1922,32 @@ async fn an_agent_turn_can_start_a_session_through_the_tool() {
     assert!(journal(&t.buli, &parent).iter().any(|r| r["kind"] == "text" && r["payload"]["text"].as_str().is_some_and(|x| x.contains(&child))));
     wait_for("child answers", || journal(&t.buli, &child).iter().any(|r| r["payload"]["text"] == "Echo: do the work")).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn start_session_accepts_a_folder_inside_the_space() {
+    let t = boot().await;
+    let space = space_on_plain_folder(&t, "general").await.unwrap();
+    let parent = new_session(&t.buli, &first_section_of(&t.buli, &space), "Supervisor").await;
+    let api = plain_folder(t.dir.path()).join("services/api");
+
+    for folder in [json!("services/api"), json!(api)] {
+        let started = mcp_tool(&t.buli, &parent, "start_session", json!({ "title": "In api", "prompt": "go", "cwd": folder })).await.unwrap();
+        let child = serde_json::from_str::<Value>(&started).unwrap()["session_id"].as_str().unwrap().to_string();
+        assert_eq!(t.buli.session(&child).unwrap()["cwd"], api.to_string_lossy().as_ref());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn start_session_refuses_a_folder_outside_the_space() {
+    let t = boot().await;
+    let space = space_on_plain_folder(&t, "general").await.unwrap();
+    let parent = new_session(&t.buli, &first_section_of(&t.buli, &space), "Supervisor").await;
+    let outside = t.dir.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+
+    for escaping in [json!("../outside"), json!(outside)] {
+        let refused = mcp_tool(&t.buli, &parent, "start_session", json!({ "title": "Out", "prompt": "go", "cwd": escaping })).await.unwrap_err();
+        assert!(refused.contains("outside the space folder"), "{escaping}: {refused}");
+    }
+    assert_eq!(t.buli.store.scalar_i64("SELECT COUNT(*) FROM sessions WHERE parent_session_id = ?", &[json!(parent)]).unwrap(), 0);
+}
