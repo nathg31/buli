@@ -195,6 +195,9 @@ impl Buli {
         if !s["archivedAt"].is_null() {
             bail!("This session is archived. Restore it first.");
         }
+        if !hidden {
+            self.store.exec("UPDATE outbox SET state = 'held' WHERE session_id = ? AND state = 'waiting_for_user'", &[json!(session_id)])?;
+        }
         let working = self.is_working(session_id)?;
         let when_busy = if working { when_busy } else { None };
         let body = [Some(text.to_string()).filter(|t| !t.is_empty()), crate::attachments::excerpt_block(excerpts), crate::attachments::wire_block(attachments)]
@@ -232,7 +235,9 @@ impl Buli {
         if s["status"] == "done" {
             self.store.exec("UPDATE sessions SET status = 'idle' WHERE id = ?", &[json!(session_id)])?;
         }
-        self.draft_set(session_id, "", &[])?;
+        if !hidden {
+            self.draft_set(session_id, "", &[])?;
+        }
         match when_busy {
             // Delivered by `release_outbox` once the turn in progress is over.
             Some("queue") => {
@@ -598,7 +603,7 @@ impl Buli {
     }
 
     /// The process ended without us asking: a crash, or the CLI exiting on its own.
-    fn on_process_exit(&self, session_id: &str, code: Option<i32>, stderr: &str, interrupted: bool) -> Result<()> {
+    fn on_process_exit(self: &Arc<Self>, session_id: &str, code: Option<i32>, stderr: &str, interrupted: bool) -> Result<()> {
         let running = self.store.scalar_i64("SELECT COUNT(*) FROM turns WHERE session_id = ? AND status = 'running'", &[json!(session_id)])? > 0;
         if stderr.contains("permission-mode") && stderr.contains("manual") {
             self.agents.legacy_default_mode.store(true, Ordering::Relaxed);
@@ -618,7 +623,9 @@ impl Buli {
         let msg = if detail.is_empty() { format!("Claude Code stopped unexpectedly (exit code {}).", code.map(|c| c.to_string()).unwrap_or("?".into())) } else { format!("Claude Code stopped: {detail}") };
         // Unacknowledged messages go back to the queue so the next start re-delivers them.
         self.store.exec("UPDATE outbox SET state = 'queued' WHERE session_id = ? AND state = 'sent'", &[json!(session_id)])?;
-        self.fail_session(session_id, &msg)
+        self.fail_session(session_id, &msg)?;
+        self.send_turn_end_note_to_parent(session_id, true, &msg);
+        Ok(())
     }
 
     /// Ask the agent to stop the current turn; kill the process if it does not comply.
@@ -952,6 +959,9 @@ impl Buli {
                 self.recompute_status(sid)?;
                 self.automation_finish(sid, if is_error { "failed" } else { "success" }, &text);
                 self.name_session_fallback(sid);
+                if !was_interrupt {
+                    self.send_turn_end_note_to_parent(sid, is_error, &text);
+                }
                 if self.release_outbox(sid, was_interrupt)? {
                 } else if !was_interrupt && !is_error && self.review_missing(sid)? {
                     let (buli, sid) = (self.clone(), sid.to_string());

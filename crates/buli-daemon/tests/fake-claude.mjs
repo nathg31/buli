@@ -229,6 +229,7 @@ async function turn(text) {
       while (!turnAbort.aborted) await sleep(50);
       throw new Error("aborted");
     }
+    if (text.includes("[[fail]]")) throw new Error("simulated failure");
     const title = /\[\[title:([^\]]+)\]\]/.exec(text)?.[1];
     if (title) await buliTool("set_title", { title });
     const phased = text.includes("[[off-phase]]") || text.includes("[[ask]]") ? null : await phaseWork(text);
@@ -255,6 +256,8 @@ async function turn(text) {
       // Whether a variable reached this process, and how long it is: never its value.
       const name = /\[\[env:(\w+)\]\]/.exec(text)[1];
       reply = process.env[name] === undefined ? `${name} is not set` : `${name} is set (${process.env[name].length} characters)`;
+    } else if (text.includes("[[silent]]")) {
+      reply = "";
     } else if (text.includes("[[sys]]")) {
       reply = `System prompt: ${arg("--append-system-prompt") ?? "(none)"}`;
     } else if (text.includes("[[askq]]")) {

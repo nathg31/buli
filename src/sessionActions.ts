@@ -38,6 +38,12 @@ export function sidebarOrder<S extends Pick<Session, "position" | "createdAt">>(
   return [...list].sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || b.createdAt - a.createdAt);
 }
 
+export function withChildrenUnderParent<S extends Pick<Session, "id" | "parentSessionId">>(list: S[]): S[] {
+  const listedIds = new Set(list.map((s) => s.id));
+  const withDescendants = (s: S): S[] => [s, ...list.filter((c) => c.parentSessionId === s.id).flatMap(withDescendants)];
+  return list.filter((s) => !s.parentSessionId || !listedIds.has(s.parentSessionId)).flatMap(withDescendants);
+}
+
 /**
  * The position that puts a session just above `beforeId` in `list` (a section's sessions in their
  * order, without the one moved), or at the end when `beforeId` is null.

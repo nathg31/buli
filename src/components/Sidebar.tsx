@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { Archive, Check, ChevronRight, ChevronsUpDown, Inbox, LayoutGrid, ListFilter, Moon, PanelLeft, Plus, Search, Settings, SlidersHorizontal, SquarePen, Sun, Zap } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { rpc } from "../api";
-import { archiveSession, closeSession, isArchived, liveSessions, matchesFilter, moveSession, placeSession, renameSession, restoreSession, sectionCounts, sidebarOrder, dropPosition, sessionFilterLabel as filterLabel, type SessionFilter as Filter } from "../sessionActions";
+import { archiveSession, withChildrenUnderParent, closeSession, isArchived, liveSessions, matchesFilter, moveSession, placeSession, renameSession, restoreSession, sectionCounts, sidebarOrder, dropPosition, sessionFilterLabel as filterLabel, type SessionFilter as Filter } from "../sessionActions";
 import { useModules } from "../modules/host";
 import { activeModules } from "../modules/registry";
 import type { BuliModule } from "../modules/types";
@@ -643,7 +643,7 @@ function SectionBlock({
   const sessions = liveSessions(all);
   const done = counts.done;
   const isRelease = !!sec.stage;
-  const shown = all.filter((s) => matchesFilter(s, filter));
+  const shown = withChildrenUnderParent(all.filter((s) => matchesFilter(s, filter)));
   const ctxSession = ctx ? all.find((s) => s.id === ctx.id) : undefined;
   const closeCtx = useCallback(() => setCtx(null), []);
   const dropHere = drag?.to?.sectionId === sec.id;
@@ -804,7 +804,7 @@ function SectionBlock({
             ) : (
               <button
                 key={s.id}
-                className={clsx("nav", activeId === s.id && "active", s.unread > 0 && !isArchived(s) && "unread", isArchived(s) && "archived", ctx?.id === s.id && "ctx", drag?.id === s.id && "lifted", dropBefore === s.id && "drop-before")}
+                className={clsx("nav", shown.some((o) => o.id === s.parentSessionId) && "nested", activeId === s.id && "active", s.unread > 0 && !isArchived(s) && "unread", isArchived(s) && "archived", ctx?.id === s.id && "ctx", drag?.id === s.id && "lifted", dropBefore === s.id && "drop-before")}
                 onPointerDown={(e) => onDragStart(e, s)}
                 onClick={() => !dragged.current && onSelect(s.id)}
                 onContextMenu={(e) => {

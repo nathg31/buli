@@ -291,6 +291,7 @@ button.group-label:hover { color: var(--fg-2); }
 .sec-items { position: relative; padding-left: 14px; margin: 1px 0 6px; }
 .sec-items::before { content: ""; position: absolute; left: 12px; top: 3px; bottom: 3px; width: 1px; background: var(--line-strong); }
 .sec-items .nav { padding-left: 10px; }
+.sec-items .nav.nested { padding-left: 24px; }
 .sec-empty { height: 28px; display: flex; align-items: center; padding-left: 10px; color: var(--fg-4); font-size: 13px; }
 .sec-empty button { color: var(--fg-3); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; margin-left: 4px; }
 .sec-empty button:hover { color: var(--fg); }
