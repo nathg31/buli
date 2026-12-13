@@ -1761,13 +1761,12 @@ async fn a_session_starts_a_child_then_reads_messages_renames_and_changes_its_mo
     let t = boot().await;
     let (_, section) = general_space(&t.buli).await;
     let parent = new_session(&t.buli, &section, "Supervisor").await;
-    let folder = t.dir.path().to_string_lossy().to_string();
 
     let started = mcp_tool(
         &t.buli,
         &parent,
         "start_session",
-        json!({ "title": "Child A", "prompt": "do the thing", "background": "standing rules", "model": "haiku", "effort": "low", "cwd": folder,
+        json!({ "title": "Child A", "prompt": "do the thing", "background": "standing rules", "model": "haiku", "effort": "low",
                 "initiation": "user_asked", "context": "fresh", "use_worktree": false, "source_branch": "main" }),
     )
     .await
@@ -1775,7 +1774,8 @@ async fn a_session_starts_a_child_then_reads_messages_renames_and_changes_its_mo
     let child = serde_json::from_str::<Value>(&started).unwrap()["session_id"].as_str().unwrap().to_string();
     let c = t.buli.session(&child).unwrap();
     assert_eq!((c["parentSessionId"].as_str().unwrap(), c["sectionId"].as_str().unwrap(), c["title"].as_str().unwrap()), (parent.as_str(), section.as_str(), "Child A"));
-    assert_eq!((c["phase"].is_null(), c["model"].as_str().unwrap(), c["effort"].as_str().unwrap(), c["cwd"].as_str().unwrap()), (true, "haiku", "low", folder.as_str()));
+    assert_eq!((c["phase"].is_null(), c["model"].as_str().unwrap(), c["effort"].as_str().unwrap()), (true, "haiku", "low"));
+    let folder = t.buli.session_cwd(&c).to_string_lossy().to_string();
     wait_for("child turn", || turn_done(&t.buli, &child)).await;
     assert_eq!(turn_models(&t.buli, &child), ["haiku"]);
     let shown_user_text: Vec<String> = journal(&t.buli, &child).iter().filter(|r| r["kind"] == "user").map(|r| r["payload"]["text"].as_str().unwrap().to_string()).collect();

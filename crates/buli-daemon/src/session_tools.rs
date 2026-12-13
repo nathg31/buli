@@ -1,4 +1,4 @@
-use crate::util::{expand_home, str_of, truncate};
+use crate::util::{str_of, truncate};
 use crate::Buli;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
@@ -20,7 +20,7 @@ pub fn session_tools() -> Value {
                 "title": s("Name of the session."),
                 "prompt": s("The task, as the first message of the session."),
                 "background": s("Context the session should have before the task: standing rules, shared notes."),
-                "cwd": s("Folder the session works in. Default: the folder of this session."),
+                "cwd": s("Folder the session works in, inside the folder of this session's space. Default: the folder of the space."),
                 "model": s("Model of the session. Default: Buli's default."),
                 "effort": s("Effort of the session. Default: Buli's default."),
                 "initiation": s("Accepted and ignored."),
@@ -124,21 +124,11 @@ impl Buli {
         if live_children >= MAX_LIVE_CHILDREN {
             bail!("{live_children} sessions started from this one are still live. Wait until one is done, or archive it, before starting another.");
         }
-        let cwd = match str_of(a, "cwd") {
-            Some(folder) => {
-                let folder = expand_home(folder);
-                if !folder.is_dir() {
-                    bail!("Folder not found: {}", folder.display());
-                }
-                Some(folder.to_string_lossy().to_string())
-            }
-            None => None,
-        };
         let created = self
-            .session_create(&json!({ "sectionId": caller["sectionId"], "title": title, "model": a["model"], "effort": a["effort"], "flow": "fast", "workspace": "local" }))
+            .session_create(&json!({ "sectionId": caller["sectionId"], "title": title, "model": a["model"], "effort": a["effort"], "cwd": a["cwd"], "flow": "fast", "workspace": "local" }))
             .await?;
         let child_id = created["id"].as_str().unwrap_or_default();
-        self.store.exec("UPDATE sessions SET parent_session_id = ?, cwd = COALESCE(?, cwd) WHERE id = ?", &[json!(caller_id), json!(cwd), json!(child_id)])?;
+        self.store.exec("UPDATE sessions SET parent_session_id = ? WHERE id = ?", &[json!(caller_id), json!(child_id)])?;
         self.changed();
         self.send_message(child_id, prompt, str_of(a, "background"), false).await?;
         Ok(json!({ "session_id": child_id }).to_string())
