@@ -1832,6 +1832,7 @@ async fn a_session_cannot_reach_sessions_outside_its_family() {
     let second_child = start_child(&t.buli, &parent, "Second child", "two").await;
     wait_for("children turns", || turn_done(&t.buli, &first_child) && turn_done(&t.buli, &second_child)).await;
     let stranger_journal_before = journal(&t.buli, &stranger).len();
+    let stranger_model_before = t.buli.session(&stranger).unwrap()["model"].clone();
 
     let attempts = |target: &str| {
         vec![
@@ -1848,7 +1849,7 @@ async fn a_session_cannot_reach_sessions_outside_its_family() {
         }
     }
     assert_eq!(t.buli.session(&stranger).unwrap()["title"], "Stranger");
-    assert_eq!(t.buli.session(&stranger).unwrap()["model"], "opus");
+    assert_eq!(t.buli.session(&stranger).unwrap()["model"], stranger_model_before);
     assert_eq!(t.buli.session(&first_child).unwrap()["title"], "First child");
     assert_eq!(journal(&t.buli, &stranger).len(), stranger_journal_before);
     assert_eq!(turn_models(&t.buli, &second_child).len(), 1);
