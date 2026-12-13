@@ -135,7 +135,7 @@ export function NewSpace({
         <span className="ns-hint">
           {kind === "dev"
             ? "A local git repository. Worktrees are created inside it, in .worktrees/. You can add it later; sessions need one."
-            : "The project's git repository. Sessions run in it, so Claude reads its code, CLAUDE.md and skills — and changes files only when asked."}
+            : "Any folder: a git repository, or a plain folder holding several. Sessions run in it, so Claude reads its code, CLAUDE.md and skills — and changes files only when asked."}
         </span>
       </label>
 

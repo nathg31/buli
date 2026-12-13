@@ -169,7 +169,7 @@ impl Buli {
         let kind = str_of(p, "kind").unwrap_or("general");
         // Optional for every kind: a project can start without code and a repository can be
         // added to a space later. A General space with one runs its sessions in it, with its context.
-        let repo_path = str_of(p, "repoPath").map(validate_repo).transpose()?;
+        let repo_path = str_of(p, "repoPath").map(|path| validate_repo(path, kind)).transpose()?;
         let id = new_id("spc");
         let pos = self.store.scalar_i64("SELECT COALESCE(MAX(position), 0) + 1 FROM spaces WHERE project_id = ?", &[json!(project_id)])?;
         self.store.exec(
@@ -225,11 +225,12 @@ impl Buli {
         }
         if p.get("repoPath").is_some() || p.get("kind").is_some() {
             let repo = if p.get("repoPath").is_some() {
-                str_of(p, "repoPath").map(validate_repo).transpose()?
+                str_of(p, "repoPath").map(String::from)
             } else {
                 // Only the kind changed: keep the repository.
                 self.store.row("SELECT repo_path FROM spaces WHERE id = ?", &[json!(id)])?.and_then(|r| string_of(&r, "repoPath"))
             };
+            let repo = repo.as_deref().map(|path| validate_repo(path, &kind)).transpose()?;
             self.store.exec("UPDATE spaces SET kind = ?, repo_path = ? WHERE id = ?", &[json!(kind), json!(repo), json!(id)])?;
         }
         self.changed();
@@ -412,7 +413,12 @@ impl Buli {
             None
         } else {
             let sid = sec["spaceId"].as_str().unwrap_or("default");
-            Some(str_of(&sec, "repoPath").map(PathBuf::from).unwrap_or_else(|| self.space_dir(sid)).to_string_lossy().to_string())
+            let space_folder = str_of(&sec, "repoPath").map(PathBuf::from).unwrap_or_else(|| self.space_dir(sid));
+            let folder = match str_of(p, "cwd") {
+                Some(wanted) => folder_inside(&space_folder, wanted)?,
+                None => space_folder,
+            };
+            Some(folder.to_string_lossy().to_string())
         };
         let now = now_ms();
         self.store.exec(
@@ -729,12 +735,24 @@ fn normalize_list(list: &str) -> String {
     list.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
-fn validate_repo(path: &str) -> Result<String> {
+fn folder_inside(space_folder: &Path, wanted: &str) -> Result<PathBuf> {
+    let wanted = space_folder.join(crate::util::expand_home(wanted.trim()));
+    if !wanted.is_dir() {
+        bail!("Folder not found: {}", wanted.display());
+    }
+    let wanted = wanted.canonicalize()?;
+    if !wanted.starts_with(space_folder.canonicalize()?) {
+        bail!("{} is outside the space folder", wanted.display());
+    }
+    Ok(wanted)
+}
+
+fn validate_repo(path: &str, kind: &str) -> Result<String> {
     let p = crate::util::expand_home(path.trim());
     if !p.is_dir() {
         bail!("Folder not found: {}", p.display());
     }
-    if !p.join(".git").exists() {
+    if kind == "dev" && !p.join(".git").exists() {
         bail!("{} is not a git repository (no .git folder)", p.display());
     }
     Ok(p.canonicalize()?.to_string_lossy().to_string())

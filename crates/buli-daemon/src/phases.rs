@@ -69,11 +69,12 @@ pub fn system_prompt(s: &Value) -> String {
     }
     if s["surface"].is_null() && s["spaceKind"] != "dev" {
         if let (Some(repo), Some(cwd)) = (str_of(s, "repoPath"), str_of(s, "cwd")) {
-            if repo == cwd {
-                out.push_str(
-                    "\n\nThis session runs in the project's repository, so its code, docs, CLAUDE.md and skills are there for context: \
-                     read them whenever they help with the task. It is not a Development space, so change files in the repository only when the user asks for it.",
-                );
+            if Path::new(cwd).starts_with(repo) {
+                let repository_or_folder = if Path::new(cwd).join(".git").exists() { "repository" } else { "folder" };
+                out.push_str(&format!(
+                    "\n\nThis session runs in the project's {repository_or_folder}, so its code, docs, CLAUDE.md and skills are there for context: \
+                     read them whenever they help with the task. It is not a Development space, so change files in the {repository_or_folder} only when the user asks for it.",
+                ));
             }
         }
     }
@@ -337,8 +338,15 @@ mod tests {
         assert!(system_prompt(&json!({ "spaceKind": "general" })).contains("in the language of their own messages"));
         assert!(p.contains("in the language of their own messages"));
         // A General space linked to the project's repository says so; one without a repository doesn't.
-        let linked = json!({ "spaceKind": "general", "repoPath": "/r", "cwd": "/r" });
+        let git_folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(git_folder.path().join(".git")).unwrap();
+        let git_path = git_folder.path().to_str().unwrap();
+        let linked = json!({ "spaceKind": "general", "repoPath": git_path, "cwd": git_path });
         assert!(system_prompt(&linked).contains("project's repository"));
+        let plain_folder = tempfile::tempdir().unwrap();
+        let plain_path = plain_folder.path().to_str().unwrap();
+        let in_plain_folder = system_prompt(&json!({ "spaceKind": "general", "repoPath": plain_path, "cwd": plain_path }));
+        assert!(in_plain_folder.contains("project's folder") && !in_plain_folder.contains("repository"));
         let plain = json!({ "spaceKind": "general", "cwd": "/data/spaces/x" });
         assert!(!system_prompt(&plain).contains("project's repository"));
     }

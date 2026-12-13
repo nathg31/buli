@@ -1551,3 +1551,88 @@ async fn a_project_variable_reaches_its_sessions_and_its_value_never_comes_back(
     wait_for("turn end", || turn_done(&t.buli, &later)).await;
     assert_eq!(last_text(&later), "SCRIPT_KEY is not set");
 }
+
+fn plain_folder(root: &Path) -> PathBuf {
+    let folder = root.join("workspace");
+    std::fs::create_dir_all(folder.join("services/api")).unwrap();
+    std::fs::write(folder.join("notes.md"), "# Notes\n").unwrap();
+    folder.canonicalize().unwrap()
+}
+
+async fn space_on_plain_folder(t: &T, kind: &str) -> Result<Value, String> {
+    let project = rpc(&t.buli, "project.create", json!({ "name": "Orbit" })).await;
+    let folder = plain_folder(t.dir.path());
+    dispatch(&t.buli, "space.create", &json!({ "projectId": project["id"], "name": "Workspace", "kind": kind, "repoPath": folder })).await.map_err(|e| e.to_string())
+}
+
+fn first_section_of(buli: &Core, space: &Value) -> String {
+    buli.store.row("SELECT id FROM sections WHERE space_id = ?", &[space["id"].clone()]).unwrap().unwrap()["id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn general_space_accepts_a_folder_without_git_and_dev_space_does_not() {
+    let t = boot().await;
+    let space = space_on_plain_folder(&t, "general").await.unwrap();
+    assert_eq!(t.buli.space(space["id"].as_str().unwrap()).unwrap()["repoPath"], plain_folder(t.dir.path()).to_string_lossy().as_ref());
+    assert!(space_on_plain_folder(&t, "dev").await.unwrap_err().contains("not a git repository"));
+
+    let err = rpc_err(&t.buli, "space.update", json!({ "id": space["id"], "kind": "dev" })).await;
+    assert!(err.contains("not a git repository"));
+    let err = rpc_err(&t.buli, "space.update", json!({ "id": space["id"], "kind": "dev", "repoPath": plain_folder(t.dir.path()) })).await;
+    assert!(err.contains("not a git repository"));
+    assert_eq!(t.buli.space(space["id"].as_str().unwrap()).unwrap()["kind"], "general");
+
+    let repo = make_repo(t.dir.path());
+    rpc(&t.buli, "space.update", json!({ "id": space["id"], "kind": "dev", "repoPath": repo })).await;
+    assert_eq!(t.buli.space(space["id"].as_str().unwrap()).unwrap()["kind"], "dev");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn readers_answer_on_a_general_space_without_git() {
+    let t = boot().await;
+    let space = space_on_plain_folder(&t, "general").await.unwrap();
+    let space_id = space["id"].as_str().unwrap();
+    let sid = new_session(&t.buli, &first_section_of(&t.buli, &space), "In a plain folder").await;
+
+    let snap = rpc(&t.buli, "snapshot", json!({})).await;
+    assert!(snap["sessions"].as_array().unwrap().iter().any(|s| s["id"] == sid.as_str()));
+    assert_eq!(rpc(&t.buli, "ship.status", json!({ "sessionId": sid })).await["workspace"], Value::Null);
+    let branches = rpc(&t.buli, "git.branches", json!({ "spaceId": space_id })).await;
+    assert_eq!(branches["branches"], json!([]));
+    assert_eq!(branches["current"], Value::Null);
+    let tree = rpc(&t.buli, "files.tree", json!({ "spaceId": space_id, "checkoutId": "main" })).await;
+    assert!(tree["paths"].as_array().unwrap().iter().any(|p| p == "notes.md"));
+    let search = rpc(&t.buli, "files.search", json!({ "spaceId": space_id, "checkoutId": "main", "query": "Notes" })).await;
+    assert_eq!(search["matches"][0]["path"], "notes.md");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_cwd_stays_inside_the_space_folder() {
+    let t = boot().await;
+    let space = space_on_plain_folder(&t, "general").await.unwrap();
+    let section = first_section_of(&t.buli, &space);
+    let folder = plain_folder(t.dir.path());
+    let api = folder.join("services/api");
+
+    let session_cwd = |sid: &str| t.buli.session(sid).unwrap()["cwd"].as_str().unwrap().to_string();
+    let whole_space = new_session(&t.buli, &section, "Whole space").await;
+    assert_eq!(session_cwd(&whole_space), folder.to_string_lossy());
+    let absolute = rpc(&t.buli, "session.create", json!({ "sectionId": section, "cwd": api })).await;
+    assert_eq!(session_cwd(absolute["id"].as_str().unwrap()), api.to_string_lossy());
+    let relative = rpc(&t.buli, "session.create", json!({ "sectionId": section, "cwd": "services/api" })).await;
+    assert_eq!(session_cwd(relative["id"].as_str().unwrap()), api.to_string_lossy());
+
+    let outside = t.dir.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, folder.join("link-out")).unwrap();
+    let sessions_before = t.buli.store.scalar_i64("SELECT COUNT(*) FROM sessions", &[]).unwrap();
+    for escaping in [json!("../outside"), json!("services/../../outside"), json!(outside), json!("link-out"), json!(folder.join("link-out"))] {
+        let err = rpc_err(&t.buli, "session.create", json!({ "sectionId": section, "cwd": escaping })).await;
+        assert!(err.contains("outside the space folder"), "{escaping}: {err}");
+    }
+    for missing in [json!("services/missing"), json!("notes.md")] {
+        let err = rpc_err(&t.buli, "session.create", json!({ "sectionId": section, "cwd": missing })).await;
+        assert!(err.contains("Folder not found"), "{missing}: {err}");
+    }
+    assert_eq!(t.buli.store.scalar_i64("SELECT COUNT(*) FROM sessions", &[]).unwrap(), sessions_before);
+}

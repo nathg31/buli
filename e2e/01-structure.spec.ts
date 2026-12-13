@@ -96,6 +96,32 @@ test("a Development space can start without a repository; a bad path is reported
   await edit.getByRole("button", { name: "Confirm delete" }).click();
 });
 
+test("a General space opens on a folder without git; a Development space refuses it", async ({ page }) => {
+  const { work } = await fixture();
+  await page.goto("/");
+  const tabs = page.getByRole("tablist", { name: "Spaces" });
+  await tabs.getByRole("button", { name: "New space" }).click();
+  const pop = page.getByRole("dialog", { name: "New space" });
+  await pop.getByPlaceholder("e.g. Web app, Sales, Ops").fill("Workspace");
+  await pop.getByText("Development", { exact: true }).click();
+  await pop.getByRole("textbox", { name: "Repository folder" }).fill(work);
+  await pop.getByRole("button", { name: "Create space" }).click();
+  await expect(toast(page)).toContainText("not a git repository");
+  expect((await snapshot()).families.some((f: any) => f.name === "Workspace")).toBe(false);
+
+  await pop.getByText("General", { exact: true }).click();
+  await expect(pop).toContainText("Any folder: a git repository, or a plain folder");
+  await pop.getByRole("button", { name: "Create space" }).click();
+  await expect(tabs.getByRole("tab", { name: "Workspace" })).toHaveAttribute("aria-selected", "true");
+  expect((await snapshot()).families.find((f: any) => f.name === "Workspace").repoPath).toBe(work);
+
+  await page.getByRole("button", { name: "Space settings" }).click();
+  const edit = page.getByRole("dialog", { name: "Space settings" });
+  await edit.getByRole("button", { name: "Delete space" }).click();
+  await edit.getByRole("button", { name: "Confirm delete" }).click();
+  await expect(tabs.getByRole("tab", { name: "Workspace" })).toHaveCount(0);
+});
+
 test("releases: create, change stage, rename, filter, delete", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "New release" }).first().click();
