@@ -130,7 +130,9 @@ impl Buli {
         let child_id = created["id"].as_str().unwrap_or_default();
         self.store.exec("UPDATE sessions SET parent_session_id = ? WHERE id = ?", &[json!(caller_id), json!(child_id)])?;
         self.changed();
-        self.send_message(child_id, prompt, str_of(a, "background"), false).await?;
+        self.send_message(child_id, prompt, str_of(a, "background"), false)
+            .await
+            .map_err(|e| anyhow!("Session {child_id} was created but its first message failed: {e}. Send it again with send_message, or archive it."))?;
         Ok(json!({ "session_id": child_id }).to_string())
     }
 

@@ -1951,3 +1951,16 @@ async fn start_session_refuses_a_folder_outside_the_space() {
     }
     assert_eq!(t.buli.store.scalar_i64("SELECT COUNT(*) FROM sessions WHERE parent_session_id = ?", &[json!(parent)]).unwrap(), 0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn start_session_names_the_child_when_its_first_message_fails() {
+    let t = boot().await;
+    let space = space_on_plain_folder(&t, "general").await.unwrap();
+    let parent = new_session(&t.buli, &first_section_of(&t.buli, &space), "Supervisor").await;
+    std::fs::remove_dir_all(plain_folder(t.dir.path())).unwrap();
+
+    let refused = mcp_tool(&t.buli, &parent, "start_session", json!({ "title": "Doomed", "prompt": "go" })).await.unwrap_err();
+    let child = t.buli.store.row("SELECT id FROM sessions WHERE parent_session_id = ?", &[json!(parent)]).unwrap().unwrap()["id"].as_str().unwrap().to_string();
+    assert!(refused.contains(&format!("Session {child} was created but its first message failed")), "{refused}");
+    assert_eq!(status(&t.buli, &child), "error");
+}
