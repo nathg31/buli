@@ -10,6 +10,7 @@
 //   [[env:NAME]] say whether the variable NAME is set, and its length
 //   [[off-phase]] ignore the phase instructions sent with this message
 //   [[bash:CMD]] ask permission for a Bash command (unless a rule or the mode allows it)
+//   [[start:TITLE|PROMPT]] start a session from this one (MCP) and say what came back
 // Phase instructions from Buli ("[Buli · phase: …]") make it produce that phase's artifacts.
 import fs from "node:fs";
 import path from "node:path";
@@ -285,6 +286,10 @@ async function turn(text) {
     } else if (/\brecall\b/i.test(text)) {
       const prev = history().filter((h) => h.type === "user" && typeof h.message.content === "string").map((h) => h.message.content);
       reply = `I remember ${prev.length - 1} earlier message(s). The first was: ${prev[0]}`;
+    } else if (/\[\[start:([^|\]]+)\|([^\]]+)\]\]/.test(text)) {
+      const [, title, prompt] = /\[\[start:([^|\]]+)\|([^\]]+)\]\]/.exec(text);
+      const { result } = await buliTool("start_session", { title, prompt });
+      reply = `Started ${result}`;
     } else {
       reply = `Echo: ${text.replace(/\[\[[^\]]+\]\]/g, "").replace(/^\[Buli[^\n]*\n+/g, "").trim()}`;
     }
