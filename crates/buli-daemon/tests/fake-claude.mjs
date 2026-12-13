@@ -10,7 +10,6 @@
 //   [[env:NAME]] say whether the variable NAME is set, and its length
 //   [[off-phase]] ignore the phase instructions sent with this message
 //   [[bash:CMD]] ask permission for a Bash command (unless a rule or the mode allows it)
-//   [[start:TITLE|PROMPT]] start a session from this one (MCP) and say what came back
 // Phase instructions from Buli ("[Buli · phase: …]") make it produce that phase's artifacts.
 import fs from "node:fs";
 import path from "node:path";
