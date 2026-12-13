@@ -1574,6 +1574,8 @@ async fn readers_answer_on_a_general_space_without_git() {
     assert_eq!(branches["current"], Value::Null);
     let tree = rpc(&t.buli, "files.tree", json!({ "spaceId": space_id, "checkoutId": "main" })).await;
     assert!(tree["paths"].as_array().unwrap().iter().any(|p| p == "notes.md"));
+    let search = rpc(&t.buli, "files.search", json!({ "spaceId": space_id, "checkoutId": "main", "query": "Notes" })).await;
+    assert_eq!(search["matches"][0]["path"], "notes.md");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -59,7 +59,12 @@ impl Buli {
         }
         let dir = match &co.dir {
             Some(d) => {
-                args.push("--untracked".into());
+                if d.join(".git").exists() {
+                    args.push("--untracked".into());
+                } else {
+                    args.push("--no-index".into());
+                    args.push("--exclude-standard".into());
+                }
                 d.clone()
             }
             None => co.repo.clone(),
