@@ -139,6 +139,21 @@ async function permit(tool, input, description, toolId) {
   }
 }
 
+async function interact(tool, input, toolId) {
+  const request_id = crypto.randomUUID();
+  const answer = new Promise((resolve) => pendingControl.set(request_id, resolve));
+  out({ type: "control_request", request_id, request: { subtype: "can_use_tool", tool_name: tool, display_name: tool, input, description: tool, requires_user_interaction: true, tool_use_id: toolId } });
+  const r = await answer;
+  if (r.behavior !== "allow") throw new Error(r.message ?? "denied");
+  return r.updatedInput;
+}
+
+let modeBeforePlan = "manual";
+const switchMode = (mode) => {
+  permMode = mode;
+  out({ type: "system", subtype: "status", status: null, permissionMode: mode === "manual" ? "default" : mode });
+};
+
 const buliTool = (name, args) => toolCall(`mcp__buli__${name}`, args, async () => {
   const r = await mcp("tools/call", { name, arguments: args });
   if (r?.result?.isError) throw new Error(r.result.content?.[0]?.text ?? "error");
@@ -242,6 +257,31 @@ async function turn(text) {
       reply = process.env[name] === undefined ? `${name} is not set` : `${name} is set (${process.env[name].length} characters)`;
     } else if (text.includes("[[sys]]")) {
       reply = `System prompt: ${arg("--append-system-prompt") ?? "(none)"}`;
+    } else if (text.includes("[[askq]]")) {
+      const questions = [
+        { question: "Which colour?", header: "Colour", multiSelect: false, options: [{ label: "Blue", description: "Cool" }, { label: "Red", description: "Warm" }] },
+        { question: "Which days?", header: "Days", multiSelect: true, options: [{ label: "Mon", description: "First" }, { label: "Wed", description: "Middle" }, { label: "Fri", description: "Last" }] },
+      ];
+      const { result } = await toolCall("AskUserQuestion", { questions }, async (toolId) => {
+        const { answers } = await interact("AskUserQuestion", { questions }, toolId);
+        return `Your questions have been answered: ${Object.entries(answers).map(([question, answer]) => `"${question}"="${answer}"`).join(", ")}.`;
+      });
+      reply = result;
+    } else if (text.includes("[[enterplan]]")) {
+      await toolCall("EnterPlanMode", {}, async () => {
+        modeBeforePlan = permMode;
+        switchMode("plan");
+        return "Entered plan mode.";
+      });
+      reply = "Planning.";
+    } else if (text.includes("[[exitplan]]")) {
+      const input = { plan: "# Plan\n\n1. Add the link helper\n2. Test it", planFilePath: path.join(process.cwd(), "plan.md") };
+      const { result, isError: revise } = await toolCall("ExitPlanMode", input, async (toolId) => {
+        await interact("ExitPlanMode", input, toolId);
+        switchMode(modeBeforePlan);
+        return "User has approved your plan.";
+      });
+      reply = revise ? `Plan to revise: ${result}` : "Plan approved.";
     } else if (/\brecall\b/i.test(text)) {
       const prev = history().filter((h) => h.type === "user" && typeof h.message.content === "string").map((h) => h.message.content);
       reply = `I remember ${prev.length - 1} earlier message(s). The first was: ${prev[0]}`;

@@ -31,7 +31,12 @@ impl Buli {
                 let mut p = p;
                 p["remember"] = crate::agent::remember_options(&p["suggestions"]);
                 p.as_object_mut().map(|o| o.remove("suggestions"));
-                let mut it = base("permission", p["id"].as_str().unwrap_or(""), format!("Allow or deny: {}", p["tool"].as_str().unwrap_or("tool")));
+                let ask = match p["tool"].as_str().unwrap_or("tool") {
+                    "AskUserQuestion" => "Answer Claude's questions".to_string(),
+                    "ExitPlanMode" => "Approve Claude's plan or ask for changes".to_string(),
+                    tool => format!("Allow or deny: {tool}"),
+                };
+                let mut it = base("permission", p["id"].as_str().unwrap_or(""), ask);
                 it["permission"] = p;
                 out.push(it);
             }

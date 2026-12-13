@@ -1693,6 +1693,9 @@ mark.find-hit.cur span { color: inherit; }
   font: inherit; font-size: 15px; line-height: 1.45; color: var(--fg); background: var(--bg);
   border: 1px solid var(--line-strong); border-radius: var(--r); cursor: pointer;
 }
+.ask-opt.on { background: var(--bg-hover); border-color: var(--line-focus); }
+.ask-opt small { margin-left: auto; font-size: 13px; color: var(--fg-3); }
+.ask-choice { display: flex; flex-direction: column; gap: 8px; }
 .ask-opt:hover { background: var(--bg-hover); border-color: var(--line-focus); }
 .ask-opt .n { flex: none; min-width: 12px; font-size: 12.5px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .ask-reply { display: flex; gap: 6px; }

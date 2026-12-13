@@ -1636,3 +1636,94 @@ async fn session_cwd_stays_inside_the_space_folder() {
     }
     assert_eq!(t.buli.store.scalar_i64("SELECT COUNT(*) FROM sessions", &[]).unwrap(), sessions_before);
 }
+
+fn pending_request(buli: &Core, sid: &str, tool: &str) -> Option<Value> {
+    buli.store.row("SELECT id, input_json FROM permission_requests WHERE session_id = ? AND tool = ? AND status = 'pending'", &[json!(sid), json!(tool)]).unwrap()
+}
+
+fn permission_payload(buli: &Core, sid: &str, tool: &str) -> Value {
+    journal(buli, sid).into_iter().find(|r| r["kind"] == "permission" && r["payload"]["tool"] == tool).unwrap()["payload"].clone()
+}
+
+fn session_mode(buli: &Core, sid: &str) -> String {
+    buli.session(sid).unwrap()["permissionMode"].as_str().unwrap().to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn choice_answers_reach_claude_and_are_shown_back() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let sid = new_session(&t.buli, &section, "Choices").await;
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "[[askq]]" })).await;
+    wait_for("question", || pending_request(&t.buli, &sid, "AskUserQuestion").is_some()).await;
+    assert_eq!(status(&t.buli, &sid), "review");
+    let request = pending_request(&t.buli, &sid, "AskUserQuestion").unwrap();
+    assert_eq!(request["input"]["questions"][1]["multiSelect"], true);
+    let item = rpc(&t.buli, "attention.list", json!({})).await.as_array().unwrap().iter().find(|i| i["kind"] == "permission").unwrap().clone();
+    assert_eq!(item["ask"], "Answer Claude's questions");
+    let rid = request["id"].as_str().unwrap();
+
+    assert!(rpc_err(&t.buli, "permission.answer", json!({ "id": rid, "allow": true, "answers": ["Blue"] })).await.contains("Answers must be"));
+    assert!(rpc_err(&t.buli, "permission.answer", json!({ "id": rid, "allow": true, "answers": { "Which colour?": null } })).await.contains("Answers must be"));
+    assert!(pending_request(&t.buli, &sid, "AskUserQuestion").is_some(), "a refused answer leaves the question open");
+
+    let answers = json!({ "Which colour?": "Blue", "Which days?": "Mon, Wed" });
+    rpc(&t.buli, "permission.answer", json!({ "id": rid, "allow": true, "answers": answers })).await;
+    replied(&t.buli, &sid, r#""Which colour?"="Blue", "Which days?"="Mon, Wed""#).await;
+    let payload = permission_payload(&t.buli, &sid, "AskUserQuestion");
+    assert_eq!((payload["status"].as_str().unwrap(), &payload["answers"]), ("allowed", &answers));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn plan_is_sent_back_with_a_note_then_approved() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let sid = new_session(&t.buli, &section, "Plan").await;
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "[[exitplan]]" })).await;
+    wait_for("plan", || pending_request(&t.buli, &sid, "ExitPlanMode").is_some()).await;
+    let request = pending_request(&t.buli, &sid, "ExitPlanMode").unwrap();
+    assert!(request["input"]["plan"].as_str().unwrap().contains("Add the link helper"));
+    let item = rpc(&t.buli, "attention.list", json!({})).await.as_array().unwrap().iter().find(|i| i["kind"] == "permission").unwrap().clone();
+    assert_eq!(item["ask"], "Approve Claude's plan or ask for changes");
+
+    rpc(&t.buli, "permission.answer", json!({ "id": request["id"], "allow": false, "message": "Split step 2 in two" })).await;
+    replied(&t.buli, &sid, "Plan to revise: Split step 2 in two").await;
+    let payload = permission_payload(&t.buli, &sid, "ExitPlanMode");
+    assert_eq!((payload["status"].as_str().unwrap(), payload["note"].as_str().unwrap()), ("denied", "Split step 2 in two"));
+
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "[[exitplan]] again" })).await;
+    wait_for("revised plan", || pending_request(&t.buli, &sid, "ExitPlanMode").is_some()).await;
+    let revised = pending_request(&t.buli, &sid, "ExitPlanMode").unwrap();
+    rpc(&t.buli, "permission.answer", json!({ "id": revised["id"], "allow": true })).await;
+    replied(&t.buli, &sid, "Plan approved.").await;
+    assert!(journal(&t.buli, &sid).iter().filter(|r| r["kind"] == "permission").all(|r| r["payload"]["status"] != "pending"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_mode_follows_the_cli_through_a_plan_and_a_restart() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let sid = new_session(&t.buli, &section, "Modes").await;
+    assert_eq!(session_mode(&t.buli, &sid), "ask");
+
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "[[enterplan]]" })).await;
+    wait_for("plan mode", || session_mode(&t.buli, &sid) == "plan").await;
+    replied(&t.buli, &sid, "Planning.").await;
+
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "[[exitplan]]" })).await;
+    wait_for("plan", || pending_request(&t.buli, &sid, "ExitPlanMode").is_some()).await;
+    assert_eq!(session_mode(&t.buli, &sid), "plan", "still planning until the plan is approved");
+    let rid = pending_request(&t.buli, &sid, "ExitPlanMode").unwrap()["id"].as_str().unwrap().to_string();
+    rpc(&t.buli, "permission.answer", json!({ "id": rid, "allow": true })).await;
+    replied(&t.buli, &sid, "Plan approved.").await;
+    assert_eq!(session_mode(&t.buli, &sid), "ask", "approval returns to the mode before the plan");
+
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "[[enterplan]] once more" })).await;
+    wait_for("plan mode again", || session_mode(&t.buli, &sid) == "plan").await;
+    wait_for("turn end", || turn_done(&t.buli, &sid)).await;
+    rpc(&t.buli, "session.setOptions", json!({ "id": sid, "effort": "low" })).await;
+    wait_for("process closed", || !t.buli.agents.is_alive(&sid)).await;
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "continue" })).await;
+    replied(&t.buli, &sid, "Echo: continue").await;
+    assert_eq!(rpc(&t.buli, "session.get", json!({ "id": sid })).await["meta"]["permissionMode"], "plan");
+}

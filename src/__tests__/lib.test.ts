@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, dateLabel, duration, findMarks, formatBytes, groupTranscript, parseInline, parseMarkdown, relTime, slug, splitName, stepLabel, tokens, toolArg, toolLabel } from "../lib";
+import { ago, choiceQuestions, dateLabel, duration, findMarks, formatBytes, groupTranscript, joinAnswer, parseInline, parseMarkdown, relTime, slug, splitName, stepLabel, tokens, toolArg, toolLabel, waitingLabel } from "../lib";
 import type { JournalItem } from "../types";
 
 const row = (seq: number, kind: JournalItem["kind"], payload: unknown): JournalItem => ({ sessionId: "s", seq, ts: 0, kind, phase: null, revision: 1, payload });
@@ -157,6 +157,32 @@ describe("groupTranscript", () => {
     const tools = after[0];
     if (tools.type !== "tools") throw new Error("expected a tools block");
     expect(tools.steps.map((s) => s.label)).toEqual(["Ran pnpm lint", "Always allowed · Bash", "Next.", "Wrote a.ts", "Denied · Write"]);
+  });
+  it("keeps answered questions and plans as cards, and shows no step for their tool calls", () => {
+    const blocks = groupTranscript([
+      row(1, "tool_use", { id: "a", name: "AskUserQuestion", input: {} }),
+      row(2, "permission", { requestId: "r", tool: "AskUserQuestion", status: "allowed" }),
+      row(3, "tool_use", { id: "b", name: "ExitPlanMode", input: {} }),
+      row(4, "permission", { requestId: "s", tool: "ExitPlanMode", status: "denied" }),
+      row(5, "tool_use", { id: "c", name: "Bash", input: { command: "ls" } }),
+      row(6, "permission", { requestId: "t", tool: "Bash", status: "allowed" }),
+    ]);
+    expect(blocks.map((b) => (b.type === "item" ? b.item.payload.tool : "tools"))).toEqual(["AskUserQuestion", "ExitPlanMode", "tools"]);
+  });
+  it("says what a pending request waits for", () => {
+    expect(waitingLabel("AskUserQuestion")).toBe("Waiting for your answer");
+    expect(waitingLabel("ExitPlanMode")).toBe("Waiting for your approval");
+    expect(waitingLabel("Bash")).toBe("Waiting for your permission");
+  });
+  it("joins several picks and a written answer with commas", () => {
+    expect(joinAnswer(["Mon", "Wed"], "")).toBe("Mon, Wed");
+    expect(joinAnswer(["Mon"], "  Friday  ")).toBe("Mon, Friday");
+    expect(joinAnswer([], "   ")).toBe("");
+  });
+  it("reads the questions of a tool input, and nothing from anything else", () => {
+    expect(choiceQuestions({ questions: [{ question: "Which?", options: [] }] }).map((q) => q.question)).toEqual(["Which?"]);
+    expect(choiceQuestions({ questions: "nope" })).toEqual([]);
+    expect(choiceQuestions(undefined)).toEqual([]);
   });
   it("says what is coming while a call is still being written", () => {
     expect(stepLabel("Bash", {})).toBe("Running a command");
