@@ -48,15 +48,15 @@ async fn set(buli: &Core, modules: Value) {
 async fn modules_start_on_except_issues_and_services_until_the_user_decides() {
     let t = boot().await;
     let snap = rpc(&t.buli, "snapshot", json!({})).await;
-    assert_eq!(snap["settings"]["modules"], json!({ "ide": true, "git": true, "issues": false, "todos": true, "services": false }));
+    assert_eq!(snap["settings"]["modules"], json!({ "ide": true, "git": true, "issues": false, "todos": true, "services": false, "cook": true }));
     assert!(snap["modules"].get("issues").is_none());
     assert!(snap["modules"]["ide"]["chats"].is_array());
 
     set(&t.buli, json!({ "git": false })).await;
-    assert_eq!(rpc(&t.buli, "snapshot", json!({})).await["settings"]["modules"], json!({ "ide": true, "git": false, "issues": false, "todos": true, "services": false }));
+    assert_eq!(rpc(&t.buli, "snapshot", json!({})).await["settings"]["modules"], json!({ "ide": true, "git": false, "issues": false, "todos": true, "services": false, "cook": true }));
     set(&t.buli, json!({ "git": false, "issues": true })).await;
     let snap = rpc(&t.buli, "snapshot", json!({})).await;
-    assert_eq!(snap["settings"]["modules"], json!({ "ide": true, "git": false, "issues": true, "todos": true, "services": false }));
+    assert_eq!(snap["settings"]["modules"], json!({ "ide": true, "git": false, "issues": true, "todos": true, "services": false, "cook": true }));
     assert!(snap["modules"]["issues"]["tickets"].is_array());
 }
 
@@ -84,6 +84,21 @@ async fn turning_git_tree_off_stops_watching_the_repositories() {
     assert!(buli_daemon::modules::git_tree::watch::is_watching(&t.space));
     set(&t.buli, json!({ "git": false })).await;
     assert!(!buli_daemon::modules::git_tree::watch::is_watching(&t.space));
+}
+
+#[tokio::test]
+async fn turning_tickets_off_stops_watching_the_ticket_folders_and_refuses_its_rpc() {
+    let t = boot().await;
+    let workspace = t._dir.path().join("ws");
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::write(workspace.join("wt.sh"), "").unwrap();
+    let space = rpc(&t.buli, "space.create", json!({ "projectId": rpc(&t.buli, "project.create", json!({ "name": "Cook" })).await["id"], "name": "Work", "kind": "general", "repoPath": workspace })).await["id"].as_str().unwrap().to_string();
+    rpc(&t.buli, "cook.watch", json!({ "spaceId": space })).await;
+    assert!(buli_daemon::modules::cook::watch::is_watching(&space));
+
+    set(&t.buli, json!({ "cook": false })).await;
+    assert!(!buli_daemon::modules::cook::watch::is_watching(&space));
+    assert!(rpc_err(&t.buli, "cook.tickets", json!({ "spaceId": space })).await.contains("Tickets module is turned off"));
 }
 
 #[tokio::test]

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "actions": [
+    {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "kind": "set_verdict",
+      "target": "PRRT_kwDOExample0002",
+      "value": "take",
+      "created_at": "2026-12-13T12:45:10Z"
+    },
+    {
+      "id": "b3a1c2d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "kind": "fix_finding",
+      "target": "f2",
+      "value": null,
+      "created_at": "2026-12-13T12:50:31Z"
+    }
+  ]
+}

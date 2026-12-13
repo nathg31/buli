@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "ticket": "VOL-1234",
+  "updated_at": "2026-12-13T12:46:02Z",
+  "done": [
+    {"id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "done_at": "2026-12-13T12:46:02Z", "result": "applied", "note": null}
+  ]
+}

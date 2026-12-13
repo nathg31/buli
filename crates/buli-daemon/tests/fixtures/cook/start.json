@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "ticket": "VOL-1234",
+  "updated_at": "2026-12-13T09:30:00Z",
+  "title": "Skip empty tags when filtering HTML",
+  "goal": "Filtered HTML no longer keeps empty tags. Reviewers can read the filter on its own.",
+  "done_criteria": [
+    "mvn test passes in cts",
+    "A page with only empty tags returns an empty string"
+  ],
+  "pull_requests": [
+    {"repo": "cts", "branch": "VOL-1234-1-gather-filter", "base": "main"},
+    {"repo": "cts", "branch": "VOL-1234-2-skip-tags", "base": "VOL-1234-1-gather-filter"}
+  ]
+}
