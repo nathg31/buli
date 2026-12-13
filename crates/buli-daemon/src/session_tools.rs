@@ -20,7 +20,7 @@ pub fn session_tools() -> Value {
     json!([
         {
             "name": "start_session",
-            "description": "Start a new session that works on its own, next to this one, and send it its first message. At most 6 sessions started from this one can be live (not done, not archived) at once. Returns its session_id. Its progress and report come back through list_events.",
+            "description": "Start a new session that works on its own, next to this one, and send it its first message. At most 6 sessions started from this one can be live (not done, not failed, not archived) at once. Returns its session_id. Its progress and report come back through list_events.",
             "inputSchema": { "type": "object", "required": ["title", "prompt"], "properties": {
                 "title": s("Name of the session."),
                 "prompt": s("The task, as the first message of the session."),
@@ -162,7 +162,7 @@ impl Buli {
         let prompt = str_of(a, "prompt").ok_or_else(|| anyhow!("prompt is required"))?;
         let caller_id = caller["id"].as_str().unwrap_or_default();
         let start_lock = ONE_START_AT_A_TIME.lock().await;
-        let live_children = self.store.scalar_i64("SELECT COUNT(*) FROM sessions WHERE parent_session_id = ? AND archived_at IS NULL AND status != 'done'", &[json!(caller_id)])?;
+        let live_children = self.store.scalar_i64("SELECT COUNT(*) FROM sessions WHERE parent_session_id = ? AND archived_at IS NULL AND status NOT IN ('done', 'error')", &[json!(caller_id)])?;
         if live_children >= MAX_LIVE_CHILDREN {
             bail!("{live_children} sessions started from this one are still live. Wait until one is done, or archive it, before starting another.");
         }
