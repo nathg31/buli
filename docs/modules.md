@@ -1,7 +1,7 @@
 # Modules
 
 A module is a self-contained feature: its own screen, its own data, its own place in the sidebar.
-It can be turned off in **Settings → Modules**, or deleted from the code. Four come with Buli:
+It can be turned off in **Settings → Modules**, or deleted from the code. Five come with Buli:
 
 | Id | Name | What it adds |
 |---|---|---|
@@ -9,6 +9,7 @@ It can be turned off in **Settings → Modules**, or deleted from the code. Four
 | `git` | Git Tree | The commit graph, branches and worktrees |
 | `issues` | Issues & feedback | Tickets, your own and those synced from Sentry. Off by default |
 | `todos` | Notes | A to-do list and free notes per project |
+| `services` | Services | The slot and ports of each ticket folder made by `wt.sh`, and its services started and stopped with their logs. Off by default |
 
 `todos` is the shortest complete example. Read it before writing your own.
 

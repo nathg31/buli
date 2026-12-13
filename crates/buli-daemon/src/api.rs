@@ -294,8 +294,7 @@ pub async fn dispatch(buli: &Core, method: &str, p: &Value) -> Result<Value> {
         // Whether something answers on a local port: the in-app browser waits for the dev server.
         "run.probe" => {
             let port = p["port"].as_u64().filter(|p| (1..=65535).contains(p)).ok_or_else(|| anyhow!("port required"))? as u16;
-            let up = tokio::time::timeout(std::time::Duration::from_millis(400), tokio::net::TcpStream::connect(("127.0.0.1", port))).await.map(|r| r.is_ok()).unwrap_or(false);
-            json!({ "up": up })
+            json!({ "up": crate::run::port_listens(port).await })
         }
 
         // ---------------------------------------------------------------- simulator

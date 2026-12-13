@@ -45,18 +45,18 @@ async fn set(buli: &Core, modules: Value) {
 }
 
 #[tokio::test]
-async fn modules_start_on_except_issues_until_the_user_decides() {
+async fn modules_start_on_except_issues_and_services_until_the_user_decides() {
     let t = boot().await;
     let snap = rpc(&t.buli, "snapshot", json!({})).await;
-    assert_eq!(snap["settings"]["modules"], json!({ "ide": true, "git": true, "issues": false, "todos": true }));
+    assert_eq!(snap["settings"]["modules"], json!({ "ide": true, "git": true, "issues": false, "todos": true, "services": false }));
     assert!(snap["modules"].get("issues").is_none());
     assert!(snap["modules"]["ide"]["chats"].is_array());
 
     set(&t.buli, json!({ "git": false })).await;
-    assert_eq!(rpc(&t.buli, "snapshot", json!({})).await["settings"]["modules"], json!({ "ide": true, "git": false, "issues": false, "todos": true }));
+    assert_eq!(rpc(&t.buli, "snapshot", json!({})).await["settings"]["modules"], json!({ "ide": true, "git": false, "issues": false, "todos": true, "services": false }));
     set(&t.buli, json!({ "git": false, "issues": true })).await;
     let snap = rpc(&t.buli, "snapshot", json!({})).await;
-    assert_eq!(snap["settings"]["modules"], json!({ "ide": true, "git": false, "issues": true, "todos": true }));
+    assert_eq!(snap["settings"]["modules"], json!({ "ide": true, "git": false, "issues": true, "todos": true, "services": false }));
     assert!(snap["modules"]["issues"]["tickets"].is_array());
 }
 

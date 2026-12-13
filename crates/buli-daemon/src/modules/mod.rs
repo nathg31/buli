@@ -6,6 +6,7 @@
 pub mod git_tree;
 pub mod ide;
 pub mod issues;
+pub mod services;
 pub mod todos;
 
 use crate::{Core, Buli};
@@ -35,7 +36,7 @@ pub struct Module {
     pub on_disable: fn(&Buli),
 }
 
-pub static ALL: &[&Module] = &[&ide::MODULE, &git_tree::MODULE, &issues::MODULE, &todos::MODULE];
+pub static ALL: &[&Module] = &[&ide::MODULE, &git_tree::MODULE, &issues::MODULE, &todos::MODULE, &services::MODULE];
 
 /// The module a method belongs to; `None` for the daemon's own.
 pub fn owner(method: &str) -> Option<&'static Module> {
