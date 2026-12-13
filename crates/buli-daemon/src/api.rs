@@ -209,6 +209,9 @@ pub async fn dispatch(buli: &Core, method: &str, p: &Value) -> Result<Value> {
         "git.branches" => {
             let space = buli.space(need(p, "spaceId")?)?;
             let repo = std::path::PathBuf::from(str_of(&space, "repoPath").ok_or_else(|| anyhow!("This space has no repository"))?);
+            if !repo.join(".git").exists() {
+                return Ok(json!({ "current": null, "default": null, "branches": [] }));
+            }
             json!({ "current": git::current_branch(&repo).await?, "default": git::default_branch(&repo).await?, "branches": git::branches(&repo).await? })
         }
         "git.diff" => {
