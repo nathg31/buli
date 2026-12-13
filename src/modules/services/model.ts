@@ -10,4 +10,4 @@ export const stateLabel: Record<ServiceState, string> = {
   stopped: "Stopped",
 };
 
-export const canStart = (s: Service): boolean => s.command !== null && s.state === "stopped";
+export const canStart = (s: Service, startInProgress: boolean): boolean => s.command !== null && s.state === "stopped" && !startInProgress;

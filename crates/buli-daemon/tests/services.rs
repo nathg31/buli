@@ -205,10 +205,10 @@ async fn start_runs_the_command_in_the_service_folder_and_stop_ends_the_whole_pr
 }
 
 #[tokio::test]
-async fn stopping_an_environment_kills_a_process_started_by_a_child_of_its_shell() {
+async fn stopping_an_environment_kills_a_process_that_ignores_hangup_and_terminate() {
     let t = boot().await;
     let pid_file = t.root.join("grandchild.pid");
-    let command = format!("sh -c 'trap \"\" HUP; sleep 300 & echo $! > {}; wait' & wait", pid_file.display());
+    let command = format!("sh -c 'trap \"\" HUP TERM; sleep 300 & echo $! > {}; wait' & wait", pid_file.display());
     let started = t.buli.env_start(&json!({ "cwd": t.root, "command": command })).unwrap();
     wait_until("the grandchild to start", || std::fs::read_to_string(&pid_file).is_ok_and(|text| text.ends_with('\n'))).await;
     let sleep_pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
@@ -216,6 +216,59 @@ async fn stopping_an_environment_kills_a_process_started_by_a_child_of_its_shell
 
     t.buli.env_stop(started["id"].as_str().unwrap()).unwrap();
     wait_until("the grandchild to end", || !is_alive(sleep_pid)).await;
+}
+
+#[tokio::test]
+async fn stopping_an_environment_lets_a_process_shut_down_when_it_is_asked_to_terminate() {
+    let t = boot().await;
+    let goodbye_file = t.root.join("goodbye");
+    let ready_file = t.root.join("ready");
+    let command = format!("sh -c 'trap \"echo bye > {}; exit 0\" TERM; touch {}; sleep 300 & wait' & wait", goodbye_file.display(), ready_file.display());
+    let started = t.buli.env_start(&json!({ "cwd": t.root, "command": command })).unwrap();
+    wait_until("the process to be ready", || ready_file.exists()).await;
+
+    t.buli.env_stop(started["id"].as_str().unwrap()).unwrap();
+    wait_until("the process to say goodbye", || goodbye_file.exists()).await;
+}
+
+#[tokio::test]
+async fn a_server_listening_only_on_ipv6_localhost_counts_as_listening() {
+    let listener = TcpListener::bind("[::1]:0").unwrap();
+    assert!(buli_daemon::run::port_listens(listener.local_addr().unwrap().port()).await);
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    assert!(!buli_daemon::run::port_listens(port).await);
+}
+
+#[tokio::test]
+async fn two_starts_at_once_give_one_environment_and_one_refusal() {
+    let t = boot().await;
+    let ticket = write_ticket(&t.root, "VOL-1", 1, &[("api.xml", python_xml("api", free_port(), "$PROJECT_DIR$/api"))]);
+    write_fake_python(&ticket.join("api"));
+    let params = json!({ "spaceId": t.space, "ticket": "VOL-1", "service": "api" });
+
+    let (first, second) = tokio::join!(dispatch(&t.buli, "services.start", &params), dispatch(&t.buli, "services.start", &params));
+    assert_eq!([first.is_ok(), second.is_ok()].iter().filter(|ok| **ok).count(), 1, "{first:?} {second:?}");
+    let refusal = first.err().or(second.err()).unwrap().to_string();
+    assert!(refusal.contains("already being started") || refusal.contains("already started"), "{refusal}");
+    assert_eq!(rpc(&t.buli, "snapshot", json!({})).await["envs"].as_array().unwrap().len(), 1);
+    rpc(&t.buli, "services.stop", params).await;
+}
+
+#[tokio::test]
+async fn a_running_environment_is_the_service_even_when_a_newer_one_has_exited() {
+    let t = boot().await;
+    let port = free_port();
+    let ticket = write_ticket(&t.root, "VOL-1", 1, &[("api.xml", python_xml("api", port, "$PROJECT_DIR$/api"))]);
+    write_fake_python(&ticket.join("api"));
+    let started = rpc(&t.buli, "services.start", json!({ "spaceId": t.space, "ticket": "VOL-1", "service": "api" })).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let failed = t.buli.env_start(&json!({ "cwd": ticket.join("api"), "command": "true", "kind": "run", "resource": format!("port:{port}") })).unwrap();
+    wait_until("the second environment to exit", || t.buli.env_output(failed["id"].as_str().unwrap(), 0).unwrap()["env"]["status"] == "exited").await;
+
+    let listed = service(&t, "VOL-1", "api").await;
+    assert_eq!((listed["state"].clone(), listed["envId"].clone()), (json!("started"), started["envId"].clone()));
+    rpc(&t.buli, "services.stop", json!({ "spaceId": t.space, "ticket": "VOL-1", "service": "api" })).await;
 }
 
 #[tokio::test]

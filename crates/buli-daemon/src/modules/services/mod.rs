@@ -9,8 +9,31 @@ use crate::{Buli, Core};
 use anyhow::{anyhow, bail, Result};
 use run_config::RunConfig;
 use serde_json::{json, Value};
+use parking_lot::Mutex;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use tickets::{services_of, ticket_root, tickets_in, Ticket};
+
+static STARTS_IN_PROGRESS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+struct StartInProgress(String);
+
+impl StartInProgress {
+    fn begin(key: String) -> Result<Self> {
+        if STARTS_IN_PROGRESS.lock().insert(key.clone()) {
+            Ok(Self(key))
+        } else {
+            bail!("This service is already being started")
+        }
+    }
+}
+
+impl Drop for StartInProgress {
+    fn drop(&mut self) {
+        STARTS_IN_PROGRESS.lock().remove(&self.0);
+    }
+}
 
 pub static MODULE: Module = Module {
     id: "services",
@@ -49,7 +72,7 @@ fn resource_of(ticket: &Ticket, service: &RunConfig) -> String {
 
 fn latest_env(buli: &Buli, ticket: &Ticket, service: &RunConfig) -> Result<Option<Value>> {
     buli.store.row(
-        "SELECT id, status FROM environments WHERE kind = 'run' AND resource = ? AND cwd = ? ORDER BY started_at DESC LIMIT 1",
+        "SELECT id, status FROM environments WHERE kind = 'run' AND resource = ? AND cwd = ? ORDER BY status = 'running' DESC, started_at DESC LIMIT 1",
         &[json!(resource_of(ticket, service)), json!(service.working_dir)],
     )
 }
@@ -93,6 +116,7 @@ fn find_service(p: &Value, space_folder: &Path) -> Result<(Ticket, RunConfig)> {
 
 async fn start(buli: &Core, p: &Value, space_folder: &Path) -> Result<Value> {
     let (ticket, service) = find_service(p, space_folder)?;
+    let _start = StartInProgress::begin(format!("{}\n{}", resource_of(&ticket, &service), service.working_dir))?;
     let Some(command) = &service.command else { bail!("{} cannot be started from Buli: its run configuration type is not supported. Start it from IntelliJ.", service.name) };
     if latest_env(buli, &ticket, &service)?.is_some_and(|e| e["status"] == "running") {
         bail!("{} of {} is already started from Buli", service.name, ticket.name);

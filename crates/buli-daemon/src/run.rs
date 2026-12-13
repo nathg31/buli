@@ -12,6 +12,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 const KEEP_CHUNKS: i64 = 3000;
+const SECONDS_BEFORE_KILL: u64 = 3;
 
 struct EnvHandle {
     writer: Box<dyn Write + Send>,
@@ -43,7 +44,7 @@ impl RunManager {
 
     pub fn stop(&self, id: &str) {
         if let Some(pid) = self.envs.lock().remove(id).and_then(|h| h.pid) {
-            unsafe { libc::killpg(pid as i32, libc::SIGKILL) };
+            end_process_group(pid as i32);
         }
     }
 
@@ -193,7 +194,29 @@ impl Buli {
 }
 
 pub async fn port_listens(port: u16) -> bool {
-    tokio::time::timeout(std::time::Duration::from_millis(400), tokio::net::TcpStream::connect(("127.0.0.1", port))).await.map(|r| r.is_ok()).unwrap_or(false)
+    for host in ["127.0.0.1", "::1"] {
+        if tokio::time::timeout(std::time::Duration::from_millis(400), tokio::net::TcpStream::connect((host, port))).await.map(|r| r.is_ok()).unwrap_or(false) {
+            return true;
+        }
+    }
+    false
+}
+
+fn end_process_group(group: i32) {
+    unsafe {
+        libc::killpg(group, libc::SIGTERM);
+        libc::kill(group, libc::SIGHUP);
+    }
+    std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(SECONDS_BEFORE_KILL);
+        while std::time::Instant::now() < deadline {
+            if unsafe { libc::killpg(group, 0) } != 0 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        unsafe { libc::killpg(group, libc::SIGKILL) };
+    });
 }
 
 pub fn read_buli_yaml(dir: &Path) -> Option<serde_yaml::Value> {

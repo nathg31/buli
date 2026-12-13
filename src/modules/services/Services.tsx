@@ -14,6 +14,7 @@ export function Services({ space }: { space: Family }) {
   const { snap, act } = useStore();
   const list = useQuery<ServicesList>("services.list", { spaceId: space.id });
   const [logsEnvId, setLogsEnvId] = useState<string>();
+  const [starting, setStarting] = useState<string[]>([]);
 
   useEffect(() => {
     const timer = setInterval(list.reload, POLL_MS);
@@ -21,7 +22,10 @@ export function Services({ space }: { space: Family }) {
   }, [list.reload]);
 
   const start = async (ticket: Ticket, service: Service) => {
+    const key = `${ticket.name}/${service.name}`;
+    setStarting((keys) => [...keys, key]);
     const started = await act(rpc<{ envId: string }>("services.start", { spaceId: space.id, ticket: ticket.name, service: service.name }));
+    setStarting((keys) => keys.filter((k) => k !== key));
     if (started) setLogsEnvId(started.envId);
     list.reload();
   };
@@ -73,7 +77,7 @@ export function Services({ space }: { space: Family }) {
                   </button>
                 )}
                 {service.state !== "started" && (
-                  <button className="btn sm primary" disabled={!canStart(service)} onClick={() => start(ticket, service)} aria-label={`Start ${service.name} in ${ticket.name}`}>
+                  <button className="btn sm primary" disabled={!canStart(service, starting.includes(`${ticket.name}/${service.name}`))} onClick={() => start(ticket, service)} aria-label={`Start ${service.name} in ${ticket.name}`}>
                     <Play size={11} fill="currentColor" /> Start
                   </button>
                 )}

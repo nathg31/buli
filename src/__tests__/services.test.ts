@@ -31,10 +31,11 @@ describe("ports of a ticket", () => {
 });
 
 describe("starting a service", () => {
-  it("is possible only when it has a command and nothing runs it", () => {
-    expect(canStart(service())).toBe(true);
-    expect(canStart(service({ command: null }))).toBe(false);
-    expect(canStart(service({ state: "started" }))).toBe(false);
-    expect(canStart(service({ state: "listening" }))).toBe(false);
+  it("is possible only when it has a command, nothing runs it and no start is in progress", () => {
+    expect(canStart(service(), false)).toBe(true);
+    expect(canStart(service({ command: null }), false)).toBe(false);
+    expect(canStart(service({ state: "started" }), false)).toBe(false);
+    expect(canStart(service({ state: "listening" }), false)).toBe(false);
+    expect(canStart(service(), true)).toBe(false);
   });
 });
