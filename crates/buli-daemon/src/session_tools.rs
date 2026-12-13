@@ -123,7 +123,16 @@ impl Buli {
         }
     }
 
-    pub async fn send_turn_end_note_to_parent(self: &Arc<Self>, child_id: &str, failed: bool, last_text: &str) -> Result<()> {
+    pub fn send_turn_end_note_to_parent(self: &Arc<Self>, child_id: &str, failed: bool, last_text: &str) {
+        let (buli, child_id, last_text) = (self.clone(), child_id.to_string(), last_text.to_string());
+        tokio::spawn(async move {
+            if let Err(e) = buli.send_note_to_parent(&child_id, failed, &last_text).await {
+                eprintln!("[buli-daemon] turn end note of {child_id} failed: {e}");
+            }
+        });
+    }
+
+    async fn send_note_to_parent(self: &Arc<Self>, child_id: &str, failed: bool, last_text: &str) -> Result<()> {
         let child = self.session(child_id)?;
         let Some(parent_id) = str_of(&child, "parentSessionId") else { return Ok(()) };
         let shown_text = if last_text.is_empty() { "(no text)".to_string() } else { truncate(last_text, NOTE_TEXT_MAX_CHARS) };

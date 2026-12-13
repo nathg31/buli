@@ -603,7 +603,7 @@ impl Buli {
     }
 
     /// The process ended without us asking: a crash, or the CLI exiting on its own.
-    fn on_process_exit(&self, session_id: &str, code: Option<i32>, stderr: &str, interrupted: bool) -> Result<()> {
+    fn on_process_exit(self: &Arc<Self>, session_id: &str, code: Option<i32>, stderr: &str, interrupted: bool) -> Result<()> {
         let running = self.store.scalar_i64("SELECT COUNT(*) FROM turns WHERE session_id = ? AND status = 'running'", &[json!(session_id)])? > 0;
         if stderr.contains("permission-mode") && stderr.contains("manual") {
             self.agents.legacy_default_mode.store(true, Ordering::Relaxed);
@@ -623,7 +623,9 @@ impl Buli {
         let msg = if detail.is_empty() { format!("Claude Code stopped unexpectedly (exit code {}).", code.map(|c| c.to_string()).unwrap_or("?".into())) } else { format!("Claude Code stopped: {detail}") };
         // Unacknowledged messages go back to the queue so the next start re-delivers them.
         self.store.exec("UPDATE outbox SET state = 'queued' WHERE session_id = ? AND state = 'sent'", &[json!(session_id)])?;
-        self.fail_session(session_id, &msg)
+        self.fail_session(session_id, &msg)?;
+        self.send_turn_end_note_to_parent(session_id, true, &msg);
+        Ok(())
     }
 
     /// Ask the agent to stop the current turn; kill the process if it does not comply.
@@ -958,12 +960,7 @@ impl Buli {
                 self.automation_finish(sid, if is_error { "failed" } else { "success" }, &text);
                 self.name_session_fallback(sid);
                 if !was_interrupt {
-                    let (buli, child_id, last_text) = (self.clone(), sid.to_string(), text.clone());
-                    tokio::spawn(async move {
-                        if let Err(e) = buli.send_turn_end_note_to_parent(&child_id, is_error, &last_text).await {
-                            eprintln!("[buli-daemon] turn end note of {child_id} failed: {e}");
-                        }
-                    });
+                    self.send_turn_end_note_to_parent(sid, is_error, &text);
                 }
                 if self.release_outbox(sid, was_interrupt)? {
                 } else if !was_interrupt && !is_error && self.review_missing(sid)? {

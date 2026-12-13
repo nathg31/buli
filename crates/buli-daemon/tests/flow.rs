@@ -2174,3 +2174,15 @@ async fn notes_waiting_for_a_busy_parent_count_in_the_row_of_ten() {
     wait_for("eleventh note waiting", || notes_in_outbox(&t.buli, &parent, "waiting_for_user") == 1).await;
     assert_eq!(held_notes(), 10);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parent_is_told_when_its_child_crashes_in_a_turn() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let child = start_child(&t.buli, &parent, "Crashing child", "[[crash]]").await;
+
+    wait_for("note", || notes_received(&t.buli, &parent).len() == 1).await;
+    let note = notes_received(&t.buli, &parent).remove(0);
+    assert!(note.contains(&format!("\"Crashing child\" ({child}), outcome: error.\n\nLast text: Claude Code stopped: fake-claude: simulated crash")), "{note}");
+}
