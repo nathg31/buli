@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { archiveSession, liveSessions, matchesFilter, nextTitle, renameSession, sectionCounts, type SessionFilter } from "../sessionActions";
+import { archiveSession, withChildrenUnderParent, liveSessions, matchesFilter, nextTitle, renameSession, sectionCounts, type SessionFilter } from "../sessionActions";
 import type { Session } from "../types";
 
 vi.mock("../api", () => ({ rpc: vi.fn((method: string, params: unknown) => Promise.resolve({ method, params })) }));
@@ -59,5 +59,19 @@ describe("archive", () => {
     expect(action.label).toBe("Undo");
     action.run();
     expect(await act.mock.calls[1][0]).toEqual({ method: "session.restore", params: { id: "s1" } });
+  });
+});
+
+describe("children under their parent", () => {
+  const row = (id: string, parentSessionId: string | null = null) => ({ id, parentSessionId });
+  const ids = (list: { id: string }[]) => list.map((x) => x.id);
+
+  it("lists each child right after its parent, grandchildren after the child, other sessions keep their place", () => {
+    const list = [row("a"), row("a1", "a"), row("b"), row("a2", "a"), row("a1x", "a1")];
+    expect(ids(withChildrenUnderParent(list))).toEqual(["a", "a1", "a1x", "a2", "b"]);
+  });
+
+  it("keeps a child whose parent is not in the list, at its own place", () => {
+    expect(ids(withChildrenUnderParent([row("b"), row("orphan", "gone"), row("a")]))).toEqual(["b", "orphan", "a"]);
   });
 });

@@ -1996,3 +1996,181 @@ async fn a_message_from_a_child_keeps_the_draft_typed_in_its_parent() {
     wait_for("parent answers", || journal(&t.buli, &parent).iter().any(|r| r["payload"]["text"] == "Echo: done")).await;
     assert_eq!(t.buli.draft_get(&parent).unwrap().0, "half-written answer");
 }
+
+fn notes_received(buli: &Core, parent: &str) -> Vec<String> {
+    journal(buli, parent).iter().filter(|r| r["kind"] == "user" && r["payload"]["hidden"] == true).map(|r| r["payload"]["text"].as_str().unwrap().to_string()).collect()
+}
+
+fn notes_in_outbox(buli: &Core, parent: &str, state: &str) -> i64 {
+    buli.store.scalar_i64("SELECT COUNT(*) FROM outbox WHERE session_id = ? AND state = ?", &[json!(parent), json!(state)]).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parent_is_told_when_its_child_finishes_a_turn() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let child = start_child(&t.buli, &parent, "Child A", "do the thing").await;
+
+    wait_for("note", || notes_received(&t.buli, &parent).len() == 1).await;
+    let note = notes_received(&t.buli, &parent).remove(0);
+    assert_eq!(
+        note,
+        format!("Buli note: session \"Child A\" ({child}), outcome: done.\n\nLast text: Echo: do the thing\n\nRead its full report with list_events.")
+    );
+    wait_for("parent answered the note", || journal(&t.buli, &parent).iter().any(|r| r["kind"] == "text" && r["payload"]["text"].as_str().unwrap().contains("outcome: done")) && turn_done(&t.buli, &parent)).await;
+    assert_eq!(notes_received(&t.buli, &child).len(), 0, "the parent's own turn sends nothing down to the child");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parent_is_told_when_its_child_ends_a_turn_with_an_error() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let child = start_child(&t.buli, &parent, "Child B", "[[fail]]").await;
+
+    wait_for("note", || notes_received(&t.buli, &parent).len() == 1).await;
+    assert_eq!(
+        notes_received(&t.buli, &parent)[0],
+        format!("Buli note: session \"Child B\" ({child}), outcome: error.\n\nLast text: (pas de texte)\n\nRead its full report with list_events.")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_empty_last_text_becomes_pas_de_texte() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    start_child(&t.buli, &parent, "Quiet child", "[[silent]]").await;
+
+    wait_for("note", || notes_received(&t.buli, &parent).len() == 1).await;
+    let note = notes_received(&t.buli, &parent).remove(0);
+    assert!(note.contains("outcome: done.\n\nLast text: (pas de texte)\n"), "{note}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_note_carries_the_first_400_characters_of_the_last_text() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    start_child(&t.buli, &parent, "Talkative child", &"x".repeat(500)).await;
+
+    wait_for("note", || notes_received(&t.buli, &parent).len() == 1).await;
+    let note = notes_received(&t.buli, &parent).remove(0);
+    let kept = format!("Echo: {}…\n", "x".repeat(394));
+    assert!(note.contains(&kept), "{note}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_note_for_a_session_without_parent() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let alone = new_session(&t.buli, &section, "Alone").await;
+    rpc(&t.buli, "session.send", json!({ "id": alone, "text": "hello" })).await;
+    wait_for("alone answered", || turn_done(&t.buli, &alone)).await;
+
+    start_child(&t.buli, &parent, "Last child", "after").await;
+    wait_for("note", || !notes_received(&t.buli, &parent).is_empty()).await;
+    wait_for("parent idle", || turn_done(&t.buli, &parent)).await;
+    assert_eq!(notes_received(&t.buli, &parent).len(), 1);
+    assert_eq!(t.buli.store.scalar_i64("SELECT COUNT(*) FROM journal WHERE kind = 'user' AND json_extract(payload_json, '$.hidden') = 1", &[]).unwrap(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_note_for_an_interrupted_turn() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let hanging = start_child(&t.buli, &parent, "Hanging child", "[[hang]]").await;
+    wait_for("running", || t.buli.is_working(&hanging).unwrap() && kinds(&t.buli, &hanging).contains(&"text".to_string())).await;
+    rpc(&t.buli, "session.interrupt", json!({ "id": hanging })).await;
+    wait_for("interrupted", || turn_done(&t.buli, &hanging)).await;
+
+    start_child(&t.buli, &parent, "Last child", "after").await;
+    wait_for("note", || !notes_received(&t.buli, &parent).is_empty()).await;
+    wait_for("parent idle", || turn_done(&t.buli, &parent)).await;
+    let notes = notes_received(&t.buli, &parent);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("\"Last child\""), "{}", notes[0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_note_does_not_erase_the_draft_of_the_parent() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    rpc(&t.buli, "draft.set", json!({ "sessionId": parent, "text": "half-typed thought" })).await;
+    start_child(&t.buli, &parent, "Child A", "go").await;
+
+    wait_for("note", || notes_received(&t.buli, &parent).len() == 1).await;
+    assert_eq!(rpc(&t.buli, "session.get", json!({ "id": parent })).await["draft"], "half-typed thought");
+    rpc(&t.buli, "session.send", json!({ "id": parent, "text": "typed it" })).await;
+    assert_eq!(rpc(&t.buli, "session.get", json!({ "id": parent })).await["draft"], "");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_eleventh_note_in_a_row_waits_for_a_message_from_the_user() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let child = start_child(&t.buli, &parent, "Busy child", "m1").await;
+    for n in 2..=10 {
+        wait_for("previous note", || notes_received(&t.buli, &parent).len() == n - 1).await;
+        rpc(&t.buli, "session.send", json!({ "id": child, "text": format!("m{n}") })).await;
+    }
+    wait_for("tenth note", || notes_received(&t.buli, &parent).len() == 10).await;
+    wait_for("parent idle", || turn_done(&t.buli, &parent)).await;
+
+    rpc(&t.buli, "session.send", json!({ "id": child, "text": "m11" })).await;
+    wait_for("eleventh note waiting", || notes_in_outbox(&t.buli, &parent, "waiting_for_user") == 1).await;
+    wait_for("child idle", || turn_done(&t.buli, &child)).await;
+    assert_eq!(notes_received(&t.buli, &parent).len(), 10);
+
+    rpc(&t.buli, "session.send", json!({ "id": parent, "text": "continue" })).await;
+    wait_for("eleventh note delivered", || notes_received(&t.buli, &parent).len() == 11).await;
+    assert!(notes_received(&t.buli, &parent)[10].contains("Echo: m11"));
+    assert_eq!(notes_in_outbox(&t.buli, &parent, "waiting_for_user"), 0);
+
+    rpc(&t.buli, "session.send", json!({ "id": child, "text": "m12" })).await;
+    wait_for("twelfth note delivered", || notes_received(&t.buli, &parent).len() == 12).await;
+    assert_eq!(notes_in_outbox(&t.buli, &parent, "waiting_for_user"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_note_goes_only_to_the_direct_parent() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let grandparent = new_session(&t.buli, &section, "Grandparent").await;
+    let stranger = new_session(&t.buli, &section, "Stranger").await;
+    let parent = start_child(&t.buli, &grandparent, "Parent", "[[start:Grandchild|work]]").await;
+
+    wait_for("two notes reached the grandparent", || notes_received(&t.buli, &grandparent).len() == 2).await;
+    let grandchild = t.buli.store.row("SELECT id FROM sessions WHERE parent_session_id = ?", &[json!(parent)]).unwrap().unwrap()["id"].as_str().unwrap().to_string();
+    for id in [&grandparent, &parent, &grandchild] {
+        wait_for("idle", || turn_done(&t.buli, id)).await;
+    }
+    assert_eq!(notes_received(&t.buli, &grandparent).len(), 2);
+    assert_eq!(notes_received(&t.buli, &parent).len(), 1);
+    assert!(notes_received(&t.buli, &parent)[0].contains("\"Grandchild\""));
+    assert_eq!(notes_received(&t.buli, &grandchild).len(), 0);
+    assert_eq!(notes_received(&t.buli, &stranger).len(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notes_waiting_for_a_busy_parent_count_in_the_row_of_ten() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    rpc(&t.buli, "session.send", json!({ "id": parent, "text": "[[hang]]" })).await;
+    wait_for("parent running", || t.buli.is_working(&parent).unwrap()).await;
+    let held_notes = || notes_in_outbox(&t.buli, &parent, "held");
+
+    let child = start_child(&t.buli, &parent, "Busy child", "m1").await;
+    for n in 2..=11 {
+        wait_for("previous note held", || held_notes() == n - 1).await;
+        rpc(&t.buli, "session.send", json!({ "id": child, "text": format!("m{n}") })).await;
+    }
+    wait_for("eleventh note waiting", || notes_in_outbox(&t.buli, &parent, "waiting_for_user") == 1).await;
+    assert_eq!(held_notes(), 10);
+}

@@ -195,6 +195,9 @@ impl Buli {
         if !s["archivedAt"].is_null() {
             bail!("This session is archived. Restore it first.");
         }
+        if !hidden {
+            self.store.exec("UPDATE outbox SET state = 'held' WHERE session_id = ? AND state = 'waiting_for_user'", &[json!(session_id)])?;
+        }
         let working = self.is_working(session_id)?;
         let when_busy = if working { when_busy } else { None };
         let body = [Some(text.to_string()).filter(|t| !t.is_empty()), crate::attachments::excerpt_block(excerpts), crate::attachments::wire_block(attachments)]
@@ -232,7 +235,9 @@ impl Buli {
         if s["status"] == "done" {
             self.store.exec("UPDATE sessions SET status = 'idle' WHERE id = ?", &[json!(session_id)])?;
         }
-        self.draft_set(session_id, "", &[])?;
+        if !hidden {
+            self.draft_set(session_id, "", &[])?;
+        }
         match when_busy {
             // Delivered by `release_outbox` once the turn in progress is over.
             Some("queue") => {
@@ -952,6 +957,14 @@ impl Buli {
                 self.recompute_status(sid)?;
                 self.automation_finish(sid, if is_error { "failed" } else { "success" }, &text);
                 self.name_session_fallback(sid);
+                if !was_interrupt {
+                    let (buli, child_id, last_text) = (self.clone(), sid.to_string(), text.clone());
+                    tokio::spawn(async move {
+                        if let Err(e) = buli.send_turn_end_note_to_parent(&child_id, is_error, &last_text).await {
+                            eprintln!("[buli-daemon] turn end note of {child_id} failed: {e}");
+                        }
+                    });
+                }
                 if self.release_outbox(sid, was_interrupt)? {
                 } else if !was_interrupt && !is_error && self.review_missing(sid)? {
                     let (buli, sid) = (self.clone(), sid.to_string());

@@ -89,6 +89,15 @@ export async function seedSession(sectionId: string, title: string, message?: st
   return id;
 }
 
+export async function startChildSession(parentId: string, title: string): Promise<string> {
+  const res = await fetch(`${DAEMON}/mcp/${parentId}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer e2e" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "start_session", arguments: { title, prompt: "hello" } } }),
+  });
+  return JSON.parse((await res.json()).result.content[0].text).session_id;
+}
+
 /** The session's branch, as its details show it (opened from the title bar when closed). */
 export async function sessionBranch(page: Page) {
   const details = page.getByRole("dialog", { name: "Session details" });

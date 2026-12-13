@@ -1,4 +1,4 @@
-use crate::util::{str_of, truncate};
+use crate::util::{new_id, now_ms, str_of, truncate};
 use crate::Buli;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
@@ -6,6 +6,9 @@ use std::sync::Arc;
 
 const MAX_LIVE_CHILDREN: i64 = 6;
 const EVENT_TEXT_MAX_CHARS: usize = 8000;
+const NOTE_PREFIX: &str = "Buli note: ";
+const NOTE_TEXT_MAX_CHARS: usize = 400;
+const MAX_NOTES_IN_A_ROW: i64 = 10;
 
 static ONE_START_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -118,6 +121,31 @@ impl Buli {
             }
             other => bail!("Unknown tool: {other}"),
         }
+    }
+
+    pub async fn send_turn_end_note_to_parent(self: &Arc<Self>, child_id: &str, failed: bool, last_text: &str) -> Result<()> {
+        let child = self.session(child_id)?;
+        let Some(parent_id) = str_of(&child, "parentSessionId") else { return Ok(()) };
+        let shown_text = if last_text.is_empty() { "(pas de texte)".to_string() } else { truncate(last_text, NOTE_TEXT_MAX_CHARS) };
+        let note = format!(
+            "{NOTE_PREFIX}session \"{}\" ({child_id}), outcome: {}.\n\nLast text: {shown_text}\n\nRead its full report with list_events.",
+            child["title"].as_str().unwrap_or_default(),
+            if failed { "error" } else { "done" }
+        );
+        let notes_in_a_row = self.store.scalar_i64(
+            "SELECT (SELECT COUNT(*) FROM journal WHERE session_id = ?1 AND kind = 'user' AND json_extract(payload_json, '$.text') LIKE ?2 \
+               AND seq > COALESCE((SELECT MAX(seq) FROM journal WHERE session_id = ?1 AND kind = 'user' AND COALESCE(json_extract(payload_json, '$.hidden'), 0) = 0), 0)) \
+             + (SELECT COUNT(*) FROM outbox WHERE session_id = ?1 AND state = 'held' AND text LIKE ?2)",
+            &[json!(parent_id), json!(format!("{NOTE_PREFIX}%"))],
+        )?;
+        if notes_in_a_row >= MAX_NOTES_IN_A_ROW {
+            self.store.exec(
+                "INSERT INTO outbox (id, session_id, created_at, text, state, payload_json) VALUES (?, ?, ?, ?, 'waiting_for_user', ?)",
+                &[json!(new_id("out")), json!(parent_id), json!(now_ms()), json!(note), json!(json!({ "text": note, "hidden": true }).to_string())],
+            )?;
+            return Ok(());
+        }
+        self.send_message_with(parent_id, &note, &[], &[], None, true, Some("queue")).await
     }
 
     async fn start_child_session(self: &Arc<Self>, caller: &Value, a: &Value) -> Result<String> {
