@@ -6,7 +6,9 @@ import { ago } from "../../lib";
 import { useQuery } from "../../store";
 import { PullRequestTab } from "./PullRequestTab";
 import { ReviewTab } from "./ReviewTab";
+import { TriageTab } from "./TriageTab";
 import { cookChanged, isStageFilter, pullRequestLabel, stageLabel, stages, tabCounts, tabs, ticketsInStage, type StageFilter, type TabId } from "./model";
+import type { ThreadDrafts } from "./triage";
 import type { Stage, TicketDetail, TicketSummary } from "./types";
 
 interface Props {
@@ -86,8 +88,9 @@ export function Cook({ spaceId, state, setState }: Props) {
 }
 
 function Detail({ spaceId, summary }: { spaceId: string; summary: TicketSummary }) {
-  const query = useQuery<TicketDetail>("cook.ticket", { spaceId, folder: summary.folder }, { reloadOn: cookChanged(spaceId) });
+  const query = useQuery<TicketDetail>("cook.ticket", { spaceId, folder: summary.folder }, { live: false, reloadOn: cookChanged(spaceId) });
   const [tab, setTab] = useState<TabId>("review");
+  const [triageDrafts, setTriageDrafts] = useState<ThreadDrafts>({});
   const ticket = query.data;
   const counts = ticket && tabCounts(ticket);
 
@@ -119,7 +122,7 @@ function Detail({ spaceId, summary }: { spaceId: string; summary: TicketSummary 
       <div className="ck-pane" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)?.label}>
         {ticket && tab === "review" && <ReviewTab spaceId={spaceId} ticket={ticket} />}
         {ticket && tab === "pr" && <PullRequestTab spaceId={spaceId} ticket={ticket} />}
-        {tab === "triage" && <p className="ck-placeholder">The review threads and your verdicts will show here.</p>}
+        {ticket && tab === "triage" && <TriageTab spaceId={spaceId} ticket={ticket} drafts={triageDrafts} setDrafts={setTriageDrafts} reloadTicket={query.reload} />}
       </div>
     </>
   );

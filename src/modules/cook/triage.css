@@ -1,0 +1,27 @@
+.ck-tr-flush { margin: 0; }
+.ck-tr-card { border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--bg-elev); overflow: hidden; }
+.ck-tr-card + .ck-tr-card { margin-top: 14px; }
+.ck-tr-card-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.ck-tr-number { font-family: var(--mono); font-size: 12.5px; }
+.ck-tr-note { font-size: 12.5px; color: var(--fg-3); }
+.ck-tr-note.posted { color: var(--green); }
+.ck-tr-warn { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--warn-bg); border-bottom: 1px solid var(--line); font-size: 13px; }
+.ck-tr-warn b { font-weight: 500; }
+.ck-tr-warn svg { flex-shrink: 0; color: var(--amber); }
+.ck-tr-thread { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.ck-tr-thread:last-child { border-bottom: 0; }
+.ck-tr-top { display: flex; align-items: center; gap: 10px; }
+.ck-tr-author { font-weight: 500; }
+.ck-tr-where { font-family: var(--mono); font-size: 12.5px; color: var(--fg-2); }
+.ck-tr-excerpt { color: var(--fg-2); font-size: 13.5px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+.ck-tr-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ck-tr-seg { display: inline-flex; gap: 1px; padding: 2px; border-radius: var(--r); background: var(--bg-active); }
+.ck-tr-seg button { height: 22px; padding: 0 9px; border-radius: var(--r-sm); color: var(--fg-3); font-size: 12.5px; font-weight: 500; }
+.ck-tr-seg button:hover { color: var(--fg); }
+.ck-tr-seg button.on { background: var(--bg-elev); color: var(--fg); box-shadow: 0 0 0 0.5px var(--line-strong), 0 1px 1px rgba(0, 0, 0, 0.05); }
+.ck-tr-failed { font-size: 12.5px; color: var(--red); }
+.ck-tr-reply { display: flex; gap: 8px; align-items: flex-start; }
+.ck-tr-reply textarea { flex: 1; resize: vertical; min-height: 30px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--bg-elev); font-size: 13px; line-height: 20px; }
+.ck-tr-reply .ck-tr-note { line-height: 28px; white-space: nowrap; }
+.ck-tr-bar { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.ck-tr-bar select { height: 24px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--bg-elev); font-size: 13px; }

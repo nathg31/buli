@@ -85,6 +85,33 @@ export interface Action {
   created_at: string;
 }
 
+export interface FailedAction {
+  kind: ActionKind;
+  target: string;
+  note: string | null;
+}
+
+export interface OpenThread {
+  id: string;
+  author: string;
+  path: string;
+  line: number | null;
+  excerpt: string;
+  verdict: Thread["verdict"] | null;
+  severity: string | null;
+  reason: string | null;
+  fix_sha: string | null;
+  reply: string | null;
+  reply_posted: boolean;
+}
+
+export interface PullRequestThreads {
+  repo: string;
+  number: number;
+  error: string | null;
+  threads: OpenThread[];
+}
+
 export interface LinkedSession {
   id: string;
   title: string;
@@ -98,6 +125,7 @@ export interface TicketDetail extends Omit<TicketSummary, "error"> {
   ship: ShipFile | null;
   triage: TriageFile | null;
   pending_actions: Action[];
+  failed_actions: FailedAction[];
   sessions: LinkedSession[];
   repo_heads: Record<string, string | null>;
 }

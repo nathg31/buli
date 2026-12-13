@@ -1,0 +1,81 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "reviewThreads": {
+          "nodes": [
+            {
+              "id": "PRRT_kwDOExample0001",
+              "isResolved": false,
+              "isOutdated": false,
+              "path": "src/main/java/ai/example/HtmlFilter.java",
+              "line": 48,
+              "comments": {
+                "nodes": [
+                  {
+                    "author": { "login": "coderabbitai" },
+                    "body": "A page made only of empty tags still returns a blank line. Consider returning an empty string.",
+                    "url": "https://github.com/volubileai/cts/pull/1234#discussion_r1"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "PRRT_kwDOExample0002",
+              "isResolved": false,
+              "isOutdated": true,
+              "path": "src/main/java/ai/example/HtmlFilter.java",
+              "line": null,
+              "comments": {
+                "nodes": [
+                  {
+                    "author": { "login": "reviewer-a" },
+                    "body": "  Could the tag list be a constant? It is rebuilt on every call.\n",
+                    "url": "https://github.com/volubileai/cts/pull/1234#discussion_r2"
+                  },
+                  {
+                    "author": { "login": "nathg31" },
+                    "body": "Noted for later.",
+                    "url": "https://github.com/volubileai/cts/pull/1234#discussion_r3"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "PRRT_kwDOExample0003",
+              "isResolved": false,
+              "isOutdated": false,
+              "path": "src/main/java/ai/example/TagSkipper.java",
+              "line": 31,
+              "comments": {
+                "nodes": [
+                  {
+                    "author": { "login": "reviewer-b" },
+                    "body": "Self-closing tags are dropped here. A <br/> inside a paragraph is content, isn't it?",
+                    "url": "https://github.com/volubileai/cts/pull/1234#discussion_r4"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "PRRT_kwDOExample0004",
+              "isResolved": true,
+              "isOutdated": false,
+              "path": "src/main/java/ai/example/HtmlFilter.java",
+              "line": 19,
+              "comments": {
+                "nodes": [
+                  {
+                    "author": { "login": "coderabbitai" },
+                    "body": "Add a null check on the page body before filtering.",
+                    "url": "https://github.com/volubileai/cts/pull/1234#discussion_r5"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

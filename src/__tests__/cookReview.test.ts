@@ -49,7 +49,7 @@ describe("the session that gets the actions", () => {
   });
 });
 
-const detail = (extra: Partial<TicketDetail>): TicketDetail => ({ folder: "a", key: null, title: "a", stage: null, pull_request_count: 0, updated_at: null, errors: [], start: null, build: null, ship: null, triage: null, pending_actions: [], sessions: [], repo_heads: {}, ...extra });
+const detail = (extra: Partial<TicketDetail>): TicketDetail => ({ folder: "a", key: null, title: "a", stage: null, pull_request_count: 0, updated_at: null, errors: [], start: null, build: null, ship: null, triage: null, pending_actions: [], failed_actions: [], sessions: [], repo_heads: {}, ...extra });
 const header = { version: 1, ticket: null, updated_at: "" };
 const checklist = { merged: false, local_branch_deleted: false, remote_refs_pruned: false, stashes_dropped: false, scratch_files_removed: false, claude_context_committed: false, no_stacked_pr_left: false };
 

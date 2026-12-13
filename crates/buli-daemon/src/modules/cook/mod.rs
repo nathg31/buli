@@ -1,6 +1,7 @@
 pub mod files;
 pub mod pull_requests;
 pub mod self_review;
+pub mod threads;
 pub mod tickets;
 pub mod watch;
 
@@ -16,7 +17,7 @@ pub static MODULE: Module = Module {
     id: "cook",
     name: "Tickets",
     default_on: true,
-    methods: &["cook.tickets", "cook.ticket", "cook.addAction", "cook.watch", "cook.unwatch", "cook.notifySession", "cook.pullRequests"],
+    methods: &["cook.tickets", "cook.ticket", "cook.addAction", "cook.watch", "cook.unwatch", "cook.notifySession", "cook.pullRequests", "cook.threads"],
     rpc,
     snapshot: no_snapshot,
     before_session_create: no_session_hook,
@@ -89,6 +90,11 @@ async fn dispatch(buli: &Core, method: &str, p: &Value) -> Result<Value> {
             let ticket = tickets::load_ticket(&workspace, need(p, "folder")?)?;
             let Some(ship) = &ticket.ship else { return Ok(json!([])) };
             json!(pull_requests::live_pull_requests(&workspace.join(&ticket.folder), ship, p["refresh"].as_bool().unwrap_or(false)).await)
+        }
+        "cook.threads" => {
+            let workspace = need_workspace(buli, p)?;
+            let ticket = tickets::load_ticket(&workspace, need(p, "folder")?)?;
+            json!(threads::open_threads(&workspace.join(&ticket.folder), &ticket, p["refresh"].as_bool().unwrap_or(false)).await)
         }
         other => bail!("Unknown method: {other}"),
     })
