@@ -1964,3 +1964,23 @@ async fn start_session_names_the_child_when_its_first_message_fails() {
     assert!(refused.contains(&format!("Session {child} was created but its first message failed")), "{refused}");
     assert_eq!(status(&t.buli, &child), "error");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn calls_made_at_the_same_time_still_stop_at_six_live_children() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+
+    let calls: Vec<_> = (1..=10)
+        .map(|n| {
+            let (buli, parent) = (t.buli.clone(), parent.clone());
+            tokio::spawn(async move { mcp_tool(&buli, &parent, "start_session", json!({ "title": format!("Child {n}"), "prompt": "go" })).await })
+        })
+        .collect();
+    let mut started = 0;
+    for call in calls {
+        started += call.await.unwrap().is_ok() as i64;
+    }
+    assert_eq!(started, 6);
+    assert_eq!(t.buli.store.scalar_i64("SELECT COUNT(*) FROM sessions WHERE parent_session_id = ?", &[json!(parent)]).unwrap(), 6);
+}
