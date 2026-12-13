@@ -14,7 +14,7 @@ pub static MODULE: Module = Module {
     id: "cook",
     name: "Tickets",
     default_on: true,
-    methods: &["cook.tickets", "cook.ticket", "cook.addAction"],
+    methods: &["cook.tickets", "cook.ticket", "cook.addAction", "cook.watch", "cook.unwatch"],
     rpc,
     snapshot: no_snapshot,
     before_session_create: no_session_hook,
@@ -46,8 +46,17 @@ async fn dispatch(buli: &Core, method: &str, p: &Value) -> Result<Value> {
     Ok(match method {
         "cook.tickets" => {
             let Some(workspace) = workspace_of_space(buli, p)? else { return Ok(json!([])) };
-            watch::watch_workspace(buli, &workspace)?;
             json!(tickets::list_tickets(&workspace)?.iter().map(|t| t.summary()).collect::<Vec<_>>())
+        }
+        "cook.watch" => {
+            if let Some(workspace) = workspace_of_space(buli, p)? {
+                watch::watch(buli, need(p, "spaceId")?, &workspace)?;
+            }
+            json!({})
+        }
+        "cook.unwatch" => {
+            watch::unwatch(need(p, "spaceId")?);
+            json!({})
         }
         "cook.ticket" => {
             let workspace = need_workspace(buli, p)?;
@@ -59,7 +68,7 @@ async fn dispatch(buli: &Core, method: &str, p: &Value) -> Result<Value> {
         "cook.addAction" => {
             let workspace = need_workspace(buli, p)?;
             let cook_dir = tickets::cook_dir(&workspace, need(p, "folder")?)?;
-            json!(files::add_action(&cook_dir, need(p, "kind")?, need(p, "target")?, str_of(p, "value"))?)
+            json!(files::add_action(&cook_dir, need(p, "kind")?, need(p, "target")?, &p["value"])?)
         }
         other => bail!("Unknown method: {other}"),
     })

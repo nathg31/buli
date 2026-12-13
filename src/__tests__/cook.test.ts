@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isStageFilter, pullRequestLabel, stageLabel, tabCounts, ticketsInStage } from "../modules/cook/model";
+import { cookChanged, isStageFilter, pullRequestLabel, stageLabel, tabCounts, ticketsInStage } from "../modules/cook/model";
 import type { Stage, TicketDetail, TicketSummary } from "../modules/cook/types";
 
 const summary = (folder: string, stage: Stage | null): TicketSummary => ({ folder, key: null, title: folder, stage, pull_request_count: 0, updated_at: null, error: null });
@@ -30,6 +30,16 @@ describe("the ticket list", () => {
     expect(pullRequestLabel(0)).toBe("0 PRs");
     expect(pullRequestLabel(1)).toBe("1 PR");
     expect(pullRequestLabel(2)).toBe("2 PRs");
+  });
+});
+
+describe("the event that tells the screen a .cook folder changed", () => {
+  it("only a cook event of that space", () => {
+    const changed = cookChanged("sp1");
+    expect(changed({ type: "cook", spaceId: "sp1" })).toBe(true);
+    expect(changed({ type: "cook", spaceId: "sp2" })).toBe(false);
+    expect(changed({ type: "changed" })).toBe(false);
+    expect(changed({ type: "git", spaceId: "sp1" })).toBe(false);
   });
 });
 

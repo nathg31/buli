@@ -236,6 +236,61 @@ async fn add_action_refuses_an_unknown_kind_and_writes_nothing() {
     assert!(!t.workspace.join("VOL-1/.cook/actions.json").exists());
 }
 
+async fn add_action_params(t: &T, kind: &str, value: Option<Value>) -> Value {
+    let mut params = json!({ "spaceId": t.space, "folder": "VOL-1", "kind": kind, "target": "x" });
+    if let Some(value) = value {
+        params["value"] = value;
+    }
+    params
+}
+
+#[tokio::test]
+async fn add_action_refuses_a_value_the_kind_does_not_take_and_writes_nothing() {
+    let t = boot().await;
+    write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
+    let refused = [
+        ("set_verdict", None, "set_verdict needs a value of take, not_taken, later."),
+        ("set_verdict", Some(Value::Null), "set_verdict needs a value of take, not_taken, later."),
+        ("set_verdict", Some(json!("maybe")), "set_verdict needs a value of take, not_taken, later."),
+        ("set_verdict", Some(json!(1)), "set_verdict needs a value of take, not_taken, later."),
+        ("edit_reply", None, "edit_reply needs the new reply text as its value."),
+        ("edit_reply", Some(Value::Null), "edit_reply needs the new reply text as its value."),
+        ("edit_reply", Some(json!(["Done."])), "edit_reply needs the new reply text as its value."),
+        ("fix_finding", Some(json!(true)), "fix_finding takes no value, or a hint as text."),
+        ("rerun_self_review", Some(json!("now")), "rerun_self_review takes no value."),
+    ];
+    for (kind, value, message) in refused {
+        let params = add_action_params(&t, kind, value.clone()).await;
+        assert_eq!(rpc_err(&t.buli, "cook.addAction", params).await, message, "{kind} {value:?}");
+    }
+    assert!(!t.workspace.join("VOL-1/.cook/actions.json").exists());
+}
+
+#[tokio::test]
+async fn add_action_takes_each_kinds_value_and_keeps_an_empty_reply_empty() {
+    let t = boot().await;
+    write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
+    let accepted = [
+        ("set_verdict", Some(json!("take")), json!("take")),
+        ("set_verdict", Some(json!("not_taken")), json!("not_taken")),
+        ("set_verdict", Some(json!("later")), json!("later")),
+        ("edit_reply", Some(json!("")), json!("")),
+        ("edit_reply", Some(json!("Done in 0f1e2d3.")), json!("Done in 0f1e2d3.")),
+        ("fix_finding", None, Value::Null),
+        ("fix_finding", Some(Value::Null), Value::Null),
+        ("fix_finding", Some(json!("keep the null check")), json!("keep the null check")),
+        ("rerun_self_review", None, Value::Null),
+        ("rerun_self_review", Some(Value::Null), Value::Null),
+    ];
+    for (kind, value, stored) in accepted {
+        let params = add_action_params(&t, kind, value.clone()).await;
+        assert_eq!(rpc(&t.buli, "cook.addAction", params).await["value"], stored, "{kind} {value:?}");
+    }
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(t.workspace.join("VOL-1/.cook/actions.json")).unwrap()).unwrap();
+    assert_eq!(written["actions"].as_array().unwrap().len(), 10);
+    assert_eq!(written["actions"][3]["value"], "");
+}
+
 #[tokio::test]
 async fn add_action_never_overwrites_an_actions_file_it_cannot_read() {
     let t = boot().await;
@@ -301,45 +356,91 @@ async fn the_ticket_lists_the_sessions_working_inside_its_folder() {
     assert_eq!(sessions[0].as_object().unwrap().keys().cloned().collect::<std::collections::BTreeSet<_>>(), ["id", "status", "title"].map(String::from).into());
 }
 
-async fn wait_for_changed(events: &mut tokio::sync::broadcast::Receiver<Value>) -> bool {
-    loop {
-        match tokio::time::timeout(Duration::from_secs(5), events.recv()).await {
-            Ok(Ok(event)) if event["type"] == "changed" => return true,
-            Ok(_) => continue,
-            Err(_) => return false,
-        }
+async fn watch_screen(t: &T) -> tokio::sync::broadcast::Receiver<Value> {
+    rpc(&t.buli, "cook.watch", json!({ "spaceId": t.space })).await;
+    let events = t.buli.bus.subscribe();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    events
+}
+
+async fn events_during(events: &mut tokio::sync::broadcast::Receiver<Value>, window: Duration) -> Vec<Value> {
+    let mut seen = vec![];
+    let end = tokio::time::Instant::now() + window;
+    while let Ok(Ok(event)) = tokio::time::timeout_at(end, events.recv()).await {
+        seen.push(event);
     }
+    seen
 }
 
 #[tokio::test]
-async fn a_write_in_a_cook_folder_refreshes_the_screen() {
+async fn a_write_in_a_cook_folder_sends_one_cook_event_for_the_space() {
     let t = boot().await;
     write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
-    summaries(&t).await;
-    assert!(buli_daemon::modules::cook::watch::is_watching(&t.workspace));
-    let mut events = t.buli.bus.subscribe();
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut events = watch_screen(&t).await;
+    let cook_event = json!({ "type": "cook", "spaceId": t.space });
 
     write_cook_file(&t, "VOL-1", "build.json", &fixture("build.json"));
-    assert!(wait_for_changed(&mut events).await, "no refresh after build.json");
+    assert_eq!(events_during(&mut events, Duration::from_millis(1500)).await, [cook_event.clone()]);
     assert_eq!(summary_of(&summaries(&t).await, "VOL-1")["stage"], "build");
 
     write_cook_file(&t, "VOL-2", "start.json", &fixture("start.json"));
-    assert!(wait_for_changed(&mut events).await, "no refresh for a new ticket folder");
+    assert_eq!(events_during(&mut events, Duration::from_millis(1500)).await, [cook_event]);
     assert_eq!(summaries(&t).await.as_array().unwrap().len(), 2);
 }
 
 #[tokio::test]
-async fn a_write_outside_the_cook_folders_does_not_refresh_the_screen() {
+async fn a_temp_file_written_then_renamed_sends_one_event() {
     let t = boot().await;
     write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
-    summaries(&t).await;
-    let mut events = t.buli.bus.subscribe();
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut events = watch_screen(&t).await;
+    let cook = t.workspace.join("VOL-1/.cook");
+
+    std::fs::write(cook.join(".tmp-abc123"), fixture("build.json")).unwrap();
+    std::fs::rename(cook.join(".tmp-abc123"), cook.join("build.json")).unwrap();
+    assert_eq!(events_during(&mut events, Duration::from_millis(1500)).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_write_outside_the_cook_folders_sends_nothing() {
+    let t = boot().await;
+    write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
+    let mut events = watch_screen(&t).await;
 
     std::fs::create_dir_all(t.workspace.join("VOL-1/cts")).unwrap();
     std::fs::write(t.workspace.join("VOL-1/cts/main.rs"), "fn main() {}").unwrap();
-    assert!(tokio::time::timeout(Duration::from_millis(1500), events.recv()).await.is_err());
+    assert_eq!(events_during(&mut events, Duration::from_millis(1500)).await, Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn the_folders_are_watched_until_the_last_screen_leaves() {
+    let t = boot().await;
+    let params = json!({ "spaceId": t.space });
+    rpc(&t.buli, "cook.watch", params.clone()).await;
+    rpc(&t.buli, "cook.watch", params.clone()).await;
+    assert!(buli_daemon::modules::cook::watch::is_watching(&t.space));
+    rpc(&t.buli, "cook.unwatch", params.clone()).await;
+    assert!(buli_daemon::modules::cook::watch::is_watching(&t.space));
+    rpc(&t.buli, "cook.unwatch", params).await;
+    assert!(!buli_daemon::modules::cook::watch::is_watching(&t.space));
+}
+
+#[tokio::test]
+async fn listing_does_not_start_a_watcher() {
+    let t = boot().await;
+    summaries(&t).await;
+    assert!(!buli_daemon::modules::cook::watch::is_watching(&t.space));
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_read_is_an_error_on_its_ticket_not_on_the_list() {
+    let t = boot().await;
+    write_all_examples(&t, "fine");
+    std::fs::create_dir_all(t.workspace.join("odd/.cook/start.json")).unwrap();
+
+    let list = summaries(&t).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert!(summary_of(&list, "odd")["error"].as_str().unwrap().starts_with("start.json: "));
+    assert_eq!(summary_of(&list, "fine")["error"], Value::Null);
 }
 
 #[tokio::test]

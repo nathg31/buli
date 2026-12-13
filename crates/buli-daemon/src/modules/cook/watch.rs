@@ -1,17 +1,23 @@
-use crate::Core;
+use crate::Buli;
 use anyhow::Result;
 use notify::{RecursiveMode, Watcher};
+use serde_json::json;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
 const DEBOUNCE: Duration = Duration::from_millis(250);
 
-fn watchers() -> &'static parking_lot::Mutex<HashMap<PathBuf, notify::RecommendedWatcher>> {
-    static WATCHERS: OnceLock<parking_lot::Mutex<HashMap<PathBuf, notify::RecommendedWatcher>>> = OnceLock::new();
-    WATCHERS.get_or_init(Default::default)
+struct Entry {
+    users: usize,
+    _watcher: notify::RecommendedWatcher,
+}
+
+fn registry() -> &'static parking_lot::Mutex<HashMap<String, Entry>> {
+    static REGISTRY: OnceLock<parking_lot::Mutex<HashMap<String, Entry>>> = OnceLock::new();
+    REGISTRY.get_or_init(Default::default)
 }
 
 fn is_in_cook_folder(path: &Path) -> bool {
@@ -19,16 +25,27 @@ fn is_in_cook_folder(path: &Path) -> bool {
 }
 
 pub fn unwatch_all() {
-    watchers().lock().clear();
+    registry().lock().clear();
 }
 
-pub fn is_watching(workspace: &Path) -> bool {
-    watchers().lock().contains_key(workspace)
+pub fn is_watching(space_id: &str) -> bool {
+    registry().lock().contains_key(space_id)
 }
 
-pub fn watch_workspace(buli: &Core, workspace: &Path) -> Result<()> {
-    let mut watchers = watchers().lock();
-    if watchers.contains_key(workspace) {
+pub fn unwatch(space_id: &str) {
+    let mut registry = registry().lock();
+    if let Some(entry) = registry.get_mut(space_id) {
+        entry.users -= 1;
+        if entry.users == 0 {
+            registry.remove(space_id);
+        }
+    }
+}
+
+pub fn watch(buli: &Buli, space_id: &str, workspace: &Path) -> Result<()> {
+    let mut registry = registry().lock();
+    if let Some(entry) = registry.get_mut(space_id) {
+        entry.users += 1;
         return Ok(());
     }
     let (cook_file_changed, mut changes) = mpsc::unbounded_channel::<()>();
@@ -38,14 +55,15 @@ pub fn watch_workspace(buli: &Core, workspace: &Path) -> Result<()> {
         }
     })?;
     watcher.watch(workspace, RecursiveMode::Recursive)?;
-    let buli = buli.clone();
+    let bus = buli.bus.clone();
+    let space_id_for_events = space_id.to_string();
     tokio::spawn(async move {
         while changes.recv().await.is_some() {
             tokio::time::sleep(DEBOUNCE).await;
             while changes.try_recv().is_ok() {}
-            buli.changed();
+            let _ = bus.send(json!({ "type": "cook", "spaceId": space_id_for_events }));
         }
     });
-    watchers.insert(workspace.to_path_buf(), watcher);
+    registry.insert(space_id.to_string(), Entry { users: 1, _watcher: watcher });
     Ok(())
 }

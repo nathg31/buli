@@ -51,10 +51,10 @@ pub fn cook_dir(workspace: &Path, folder: &str) -> Result<PathBuf> {
 
 pub fn list_tickets(workspace: &Path) -> Result<Vec<Ticket>> {
     let mut tickets = vec![];
-    for entry in std::fs::read_dir(workspace)? {
-        let entry = entry?;
-        if entry.path().join(".cook").is_dir() {
-            tickets.push(load_ticket(workspace, &entry.file_name().to_string_lossy())?);
+    for entry in std::fs::read_dir(workspace)?.flatten() {
+        let ticket_folder = entry.path();
+        if ticket_folder.join(".cook").is_dir() {
+            tickets.push(read_ticket(&entry.file_name().to_string_lossy(), &ticket_folder.join(".cook")));
         }
     }
     tickets.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.folder.cmp(&b.folder)));
@@ -73,11 +73,14 @@ fn keep_or_report<T>(file: Option<Result<T, String>>, errors: &mut Vec<String>) 
 }
 
 pub fn load_ticket(workspace: &Path, folder: &str) -> Result<Ticket> {
-    let dir = cook_dir(workspace, folder)?;
-    let (start, build, ship, triage) = (read_file::<StartFile>(&dir, "start.json"), read_file::<BuildFile>(&dir, "build.json"), read_file::<ShipFile>(&dir, "ship.json"), read_file::<TriageFile>(&dir, "triage.json"));
+    Ok(read_ticket(folder, &cook_dir(workspace, folder)?))
+}
+
+fn read_ticket(folder: &str, dir: &Path) -> Ticket {
+    let (start, build, ship, triage) = (read_file::<StartFile>(dir, "start.json"), read_file::<BuildFile>(dir, "build.json"), read_file::<ShipFile>(dir, "ship.json"), read_file::<TriageFile>(dir, "triage.json"));
     let stage = [("triage", triage.is_some()), ("ship", ship.is_some()), ("build", build.is_some()), ("start", start.is_some())].into_iter().find(|(_, present)| *present).map(|(name, _)| name);
-    let actions = read_file::<ActionsFile>(&dir, "actions.json");
-    let actions_done = read_file::<ActionsDoneFile>(&dir, "actions_done.json");
+    let actions = read_file::<ActionsFile>(dir, "actions.json");
+    let actions_done = read_file::<ActionsDoneFile>(dir, "actions_done.json");
 
     let mut errors = vec![];
     let (start, build, ship, triage) = (keep_or_report(start, &mut errors), keep_or_report(build, &mut errors), keep_or_report(ship, &mut errors), keep_or_report(triage, &mut errors));
@@ -90,7 +93,7 @@ pub fn load_ticket(workspace: &Path, folder: &str) -> Result<Ticket> {
         (None, Some(start)) => start.pull_requests.len(),
         (None, None) => 0,
     };
-    Ok(Ticket {
+    Ticket {
         folder: folder.to_string(),
         key: headers.iter().find_map(|h| h.ticket.clone()),
         title: start.as_ref().map(|f| f.title.clone()).unwrap_or_else(|| folder.to_string()),
@@ -103,7 +106,7 @@ pub fn load_ticket(workspace: &Path, folder: &str) -> Result<Ticket> {
         build,
         ship,
         triage,
-    })
+    }
 }
 
 impl Buli {

@@ -1,9 +1,10 @@
 import clsx from "clsx";
 import { CircleAlert, Ticket } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { rpc } from "../../api";
 import { ago } from "../../lib";
 import { useQuery } from "../../store";
-import { isStageFilter, pullRequestLabel, stageLabel, stages, tabCounts, tabs, ticketsInStage, type StageFilter, type TabId } from "./model";
+import { cookChanged, isStageFilter, pullRequestLabel, stageLabel, stages, tabCounts, tabs, ticketsInStage, type StageFilter, type TabId } from "./model";
 import type { Stage, TicketDetail, TicketSummary } from "./types";
 
 interface Props {
@@ -23,7 +24,12 @@ function StageChip({ stage }: { stage: Stage }) {
 }
 
 export function Cook({ spaceId, state, setState }: Props) {
-  const list = useQuery<TicketSummary[]>("cook.tickets", { spaceId });
+  useEffect(() => {
+    rpc("cook.watch", { spaceId }).catch(() => {});
+    return () => void rpc("cook.unwatch", { spaceId }).catch(() => {});
+  }, [spaceId]);
+
+  const list = useQuery<TicketSummary[]>("cook.tickets", { spaceId }, { live: false, reloadOn: cookChanged(spaceId) });
   const tickets = list.data ?? [];
   const filter: StageFilter = isStageFilter(state.stage) ? state.stage : "all";
   const shown = ticketsInStage(tickets, filter);
@@ -59,6 +65,12 @@ export function Cook({ spaceId, state, setState }: Props) {
               <span className="ck-row-meta">{pullRequestLabel(t.pull_request_count)}</span>
             </button>
           ))}
+          {list.error && (
+            <div className="ck-warn" role="alert">
+              <CircleAlert size={14} strokeWidth={1.75} />
+              <span>{list.error}</span>
+            </div>
+          )}
           {list.data && tickets.length === 0 && (
             <div className="ck-zero">
               <Ticket size={18} strokeWidth={1.5} />
@@ -78,7 +90,7 @@ export function Cook({ spaceId, state, setState }: Props) {
 }
 
 function Detail({ spaceId, summary }: { spaceId: string; summary: TicketSummary }) {
-  const query = useQuery<TicketDetail>("cook.ticket", { spaceId, folder: summary.folder });
+  const query = useQuery<TicketDetail>("cook.ticket", { spaceId, folder: summary.folder }, { reloadOn: cookChanged(spaceId) });
   const [tab, setTab] = useState<TabId>("review");
   const ticket = query.data;
   const counts = ticket && tabCounts(ticket);

@@ -25,3 +25,5 @@ export const tabCounts = (ticket: TicketDetail): Record<TabId, number> => ({
   pr: ticket.ship?.pull_requests.length ?? 0,
   triage: ticket.triage?.pull_requests.reduce((sum, pr) => sum + pr.threads.length, 0) ?? 0,
 });
+
+export const cookChanged = (spaceId: string) => (event: { type: string; [key: string]: unknown }) => event.type === "cook" && event.spaceId === spaceId;

@@ -93,12 +93,11 @@ async fn turning_tickets_off_stops_watching_the_ticket_folders_and_refuses_its_r
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::write(workspace.join("wt.sh"), "").unwrap();
     let space = rpc(&t.buli, "space.create", json!({ "projectId": rpc(&t.buli, "project.create", json!({ "name": "Cook" })).await["id"], "name": "Work", "kind": "general", "repoPath": workspace })).await["id"].as_str().unwrap().to_string();
-    rpc(&t.buli, "cook.tickets", json!({ "spaceId": space })).await;
-    let workspace = workspace.canonicalize().unwrap();
-    assert!(buli_daemon::modules::cook::watch::is_watching(&workspace));
+    rpc(&t.buli, "cook.watch", json!({ "spaceId": space })).await;
+    assert!(buli_daemon::modules::cook::watch::is_watching(&space));
 
     set(&t.buli, json!({ "cook": false })).await;
-    assert!(!buli_daemon::modules::cook::watch::is_watching(&workspace));
+    assert!(!buli_daemon::modules::cook::watch::is_watching(&space));
     assert!(rpc_err(&t.buli, "cook.tickets", json!({ "spaceId": space })).await.contains("Tickets module is turned off"));
 }
 

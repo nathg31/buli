@@ -8,6 +8,7 @@ use std::path::Path;
 
 const SUPPORTED_VERSION: i64 = 1;
 const ACTION_KINDS: [&str; 4] = ["set_verdict", "edit_reply", "fix_finding", "rerun_self_review"];
+const VERDICTS: [&str; 3] = ["take", "not_taken", "later"];
 static ACTIONS_WRITE: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -164,17 +165,32 @@ fn parse<T: DeserializeOwned>(name: &str, text: &str) -> Result<T, String> {
     serde_json::from_value(raw).map_err(|e| format!("{name}: {e}"))
 }
 
-pub fn add_action(cook_dir: &Path, kind: &str, target: &str, value: Option<&str>) -> Result<Action> {
+fn checked_value(kind: &str, value: &Value) -> Result<Option<String>> {
+    match (kind, value) {
+        ("set_verdict", Value::String(verdict)) if VERDICTS.contains(&verdict.as_str()) => Ok(Some(verdict.clone())),
+        ("set_verdict", _) => bail!("set_verdict needs a value of {}.", VERDICTS.join(", ")),
+        ("edit_reply", Value::String(reply)) => Ok(Some(reply.clone())),
+        ("edit_reply", _) => bail!("edit_reply needs the new reply text as its value."),
+        ("fix_finding", Value::Null) => Ok(None),
+        ("fix_finding", Value::String(hint)) => Ok(Some(hint.clone())),
+        ("fix_finding", _) => bail!("fix_finding takes no value, or a hint as text."),
+        ("rerun_self_review", Value::Null) => Ok(None),
+        _ => bail!("{kind} takes no value."),
+    }
+}
+
+pub fn add_action(cook_dir: &Path, kind: &str, target: &str, value: &Value) -> Result<Action> {
     if !ACTION_KINDS.contains(&kind) {
         bail!("Unknown action kind: {kind}. Use one of {}.", ACTION_KINDS.join(", "));
     }
+    let value = checked_value(kind, value)?;
     let _one_writer = ACTIONS_WRITE.lock();
     let mut file = match read_file::<ActionsFile>(cook_dir, "actions.json") {
         Some(Ok(file)) => file,
         Some(Err(e)) => bail!("{e}. Fix or delete the file, then try again."),
         None => ActionsFile { version: SUPPORTED_VERSION, actions: vec![] },
     };
-    let action = Action { id: new_uuid(), kind: kind.into(), target: target.into(), value: value.map(String::from), created_at: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string() };
+    let action = Action { id: new_uuid(), kind: kind.into(), target: target.into(), value, created_at: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string() };
     file.actions.push(action.clone());
     let temp_file = cook_dir.join(format!(".tmp-{}", new_uuid()));
     std::fs::write(&temp_file, serde_json::to_string_pretty(&file)?)?;
