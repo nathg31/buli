@@ -195,8 +195,7 @@ impl Buli {
         if !s["archivedAt"].is_null() {
             bail!("This session is archived. Restore it first.");
         }
-        let working = self.store.scalar_i64("SELECT COUNT(*) FROM turns WHERE session_id = ? AND status = 'running'", &[json!(session_id)])? > 0
-            && self.agents.procs.lock().contains_key(session_id);
+        let working = self.is_working(session_id)?;
         let when_busy = if working { when_busy } else { None };
         let body = [Some(text.to_string()).filter(|t| !t.is_empty()), crate::attachments::excerpt_block(excerpts), crate::attachments::wire_block(attachments)]
             .into_iter()
@@ -255,6 +254,11 @@ impl Buli {
         }
         self.flush_outbox(session_id)?;
         Ok(())
+    }
+
+    pub fn is_working(&self, session_id: &str) -> Result<bool> {
+        Ok(self.store.scalar_i64("SELECT COUNT(*) FROM turns WHERE session_id = ? AND status = 'running'", &[json!(session_id)])? > 0
+            && self.agents.procs.lock().contains_key(session_id))
     }
 
     /// Queued messages (of a session, or all; or just one) are about to be delivered: they join

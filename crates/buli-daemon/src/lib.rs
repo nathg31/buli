@@ -27,6 +27,7 @@ pub mod sched;
 pub mod search;
 pub mod secrets;
 pub mod server;
+pub mod session_tools;
 pub mod ship;
 pub mod sim;
 pub mod store;

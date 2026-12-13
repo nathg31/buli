@@ -14,7 +14,7 @@ pub const SESSION_COLS: &str = "s.id, s.section_id, s.title, s.status, s.phase, 
      COALESCE((SELECT t.provider_session_id FROM threads t WHERE t.id = s.active_thread), s.provider_session_id) AS provider_session_id, \
      COALESCE((SELECT t.provider_started FROM threads t WHERE t.id = s.active_thread), s.provider_started) AS provider_started, \
      s.model, s.effort, s.fast, s.permission_mode, s.pr_number AS pr, s.pr_url, s.unread, s.last_seq, \
-     s.error, s.automation_run_id, s.surface, s.active_thread, s.provisional, s.merged_at, s.worktree_removed_at, s.archived_at, s.position, s.created_at, s.updated_at";
+     s.error, s.automation_run_id, s.surface, s.active_thread, s.provisional, s.merged_at, s.worktree_removed_at, s.archived_at, s.parent_session_id, s.position, s.created_at, s.updated_at";
 
 impl Buli {
     // ------------------------------------------------------------------ snapshot
