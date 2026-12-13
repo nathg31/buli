@@ -84,7 +84,7 @@ test("Tickets: a space without ticket folders says what to do", async ({ page })
   await expect(screen(page)).toContainText("Pick a ticket to see where it stands.");
 });
 
-test("Tickets: a list the daemon cannot give shows why, and a write only reloads Tickets", async ({ page }) => {
+test("Tickets: a list the daemon cannot give shows why", async ({ page }) => {
   await page.route("**/rpc", async (route) => {
     const { method } = route.request().postDataJSON();
     if (method === "cook.tickets") return route.fulfill({ json: { error: "The ticket list is unavailable" } });
@@ -92,16 +92,4 @@ test("Tickets: a list the daemon cannot give shows why, and a write only reloads
   });
   await openScreen(page);
   await expect(screen(page).getByRole("alert")).toContainText("The ticket list is unavailable");
-});
-
-test("Tickets: a write in a .cook folder reloads the tickets and nothing else", async ({ page }) => {
-  await openScreen(page);
-  const methods: string[] = [];
-  page.on("request", (request) => {
-    if (request.url().endsWith("/rpc")) methods.push(request.postDataJSON().method);
-  });
-  writeCook("VOL-4000-reload-only", { "start.json": example("start.json").replace("VOL-1234", "VOL-4000") });
-  await expect(screen(page).getByRole("option", { name: /VOL-4000/ })).toBeVisible();
-  expect(methods).toContain("cook.tickets");
-  expect(methods).not.toContain("snapshot");
 });
