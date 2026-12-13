@@ -126,7 +126,7 @@ impl Buli {
     pub async fn send_turn_end_note_to_parent(self: &Arc<Self>, child_id: &str, failed: bool, last_text: &str) -> Result<()> {
         let child = self.session(child_id)?;
         let Some(parent_id) = str_of(&child, "parentSessionId") else { return Ok(()) };
-        let shown_text = if last_text.is_empty() { "(pas de texte)".to_string() } else { truncate(last_text, NOTE_TEXT_MAX_CHARS) };
+        let shown_text = if last_text.is_empty() { "(no text)".to_string() } else { truncate(last_text, NOTE_TEXT_MAX_CHARS) };
         let note = format!(
             "{NOTE_PREFIX}session \"{}\" ({child_id}), outcome: {}.\n\nLast text: {shown_text}\n\nRead its full report with list_events.",
             child["title"].as_str().unwrap_or_default(),

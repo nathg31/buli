@@ -2032,12 +2032,12 @@ async fn a_parent_is_told_when_its_child_ends_a_turn_with_an_error() {
     wait_for("note", || notes_received(&t.buli, &parent).len() == 1).await;
     assert_eq!(
         notes_received(&t.buli, &parent)[0],
-        format!("Buli note: session \"Child B\" ({child}), outcome: error.\n\nLast text: (pas de texte)\n\nRead its full report with list_events.")
+        format!("Buli note: session \"Child B\" ({child}), outcome: error.\n\nLast text: (no text)\n\nRead its full report with list_events.")
     );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_empty_last_text_becomes_pas_de_texte() {
+async fn an_empty_last_text_becomes_no_text() {
     let t = boot().await;
     let (_, section) = general_space(&t.buli).await;
     let parent = new_session(&t.buli, &section, "Supervisor").await;
@@ -2045,7 +2045,7 @@ async fn an_empty_last_text_becomes_pas_de_texte() {
 
     wait_for("note", || notes_received(&t.buli, &parent).len() == 1).await;
     let note = notes_received(&t.buli, &parent).remove(0);
-    assert!(note.contains("outcome: done.\n\nLast text: (pas de texte)\n"), "{note}");
+    assert!(note.contains("outcome: done.\n\nLast text: (no text)\n"), "{note}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
