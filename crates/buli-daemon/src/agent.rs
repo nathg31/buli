@@ -494,7 +494,7 @@ impl Buli {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let total_cost_before_process = if resumed && !ephemeral { self.store.row("SELECT COALESCE(SUM(cost_usd), 0) AS total FROM turns WHERE session_id = ?", &[json!(session_id)])?.map_or(0.0, |r| r["total"].as_f64().unwrap_or(0.0)) } else { 0.0 };
+        let total_cost_before_process = if resumed && !ephemeral { self.store.row("SELECT COALESCE(SUM(cost_usd), 0) AS total FROM turns WHERE session_id = ? AND thread IS ?", &[json!(session_id), s["activeThread"].clone()])?.map_or(0.0, |r| r["total"].as_f64().unwrap_or(0.0)) } else { 0.0 };
         let mut child = cmd.spawn().map_err(|e| anyhow!("Could not start Claude Code ({bin}): {e}"))?;
         let mut stdin = child.stdin.take().ok_or_else(|| anyhow!("no stdin"))?;
         let stdout = child.stdout.take().ok_or_else(|| anyhow!("no stdout"))?;
@@ -945,7 +945,7 @@ impl Buli {
                 let status = if was_interrupt { "interrupted" } else if is_error { "error" } else { "success" };
                 let turn = self.ensure_turn(sid)?;
                 let reported_total_cost = v["total_cost_usd"].as_f64().unwrap_or(0.0);
-                let turn_cost = reported_total_cost - st.previous_total_cost;
+                let turn_cost = if reported_total_cost >= st.previous_total_cost { reported_total_cost - st.previous_total_cost } else { reported_total_cost };
                 st.previous_total_cost = reported_total_cost;
                 self.store.exec(
                     "UPDATE turns SET status = ?, ended_at = ?, cost_usd = ?, input_tokens = ?, output_tokens = ?, model = COALESCE(?, model) WHERE id = ?",

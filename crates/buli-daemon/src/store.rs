@@ -336,7 +336,7 @@ const MIGRATIONS: &[&str] = &[
       SELECT id, CASE WHEN previous_cost IS NOT NULL AND cost_usd >= previous_cost THEN cost_usd - previous_cost ELSE cost_usd END AS turn_cost
       FROM (
         SELECT t.id, t.cost_usd,
-          (SELECT p.cost_usd FROM turns p WHERE p.session_id = t.session_id AND (p.started_at, p.id) < (t.started_at, t.id) AND p.cost_usd > 0
+          (SELECT p.cost_usd FROM turns p WHERE p.session_id = t.session_id AND (p.started_at, p.id) < (t.started_at, t.id) AND p.thread IS t.thread AND p.cost_usd > 0
            ORDER BY p.started_at DESC, p.id DESC LIMIT 1) AS previous_cost
         FROM turns t
       );
@@ -685,7 +685,7 @@ mod tests {
         s.exec("INSERT INTO projects (id, name, created_at) VALUES ('p','P',1)", &[]).unwrap();
         s.exec("INSERT INTO spaces (id, project_id, name, kind, created_at) VALUES ('s','p','App','general',1)", &[]).unwrap();
         s.exec("INSERT INTO sections (id, space_id, title, stage, created_at) VALUES ('c','s','1.0','current',1)", &[]).unwrap();
-        for session in ["a", "b"] {
+        for session in ["a", "b", "c"] {
             s.exec("INSERT INTO sessions (id, section_id, title, provider_session_id, created_at, updated_at) VALUES (?,'c','T','u',1,1)", &[json!(session)]).unwrap();
         }
         let turns = [
@@ -698,9 +698,15 @@ mod tests {
             ("a", "a6", 60, 0.5),
             ("b", "b1", 15, 2.0),
             ("b", "b2", 25, 3.0),
+            ("c", "c1", 10, 1.0),
+            ("c", "c2", 20, 2.0),
+            ("c", "c3", 30, 3.0),
+            ("c", "c_follow_up", 40, 0.5),
+            ("c", "c4", 50, 3.4),
         ];
         for (session, id, started_at, cost) in turns {
-            s.exec("INSERT INTO turns (id, session_id, started_at, cost_usd) VALUES (?,?,?,?)", &[json!(id), json!(session), json!(started_at), json!(cost)]).unwrap();
+            let thread = if id == "c_follow_up" { json!("thr_1") } else { Value::Null };
+            s.exec("INSERT INTO turns (id, session_id, started_at, cost_usd, thread) VALUES (?,?,?,?,?)", &[json!(id), json!(session), json!(started_at), json!(cost), thread]).unwrap();
         }
 
         s.exec("INSERT INTO journal (session_id, seq, ts, turn_id, kind, payload_json) VALUES ('a', 1, 1, 'a3', 'result', '{\"status\":\"success\",\"cost\":1.25}')", &[]).unwrap();
@@ -709,6 +715,10 @@ mod tests {
         s.migrate_with(MIGRATIONS).unwrap();
         assert_eq!(turn_costs_by_start(&s, "a"), vec![0.5, 0.25, 0.0, 0.5, 0.25, 0.25, 0.0]);
         assert_eq!(turn_costs_by_start(&s, "b"), vec![2.0, 1.0]);
+        let costs_of_c = turn_costs_by_start(&s, "c");
+        for (got, want) in costs_of_c.iter().zip([1.0, 1.0, 1.0, 0.5, 0.4]) {
+            assert!((got - want).abs() < 1e-9, "{costs_of_c:?}");
+        }
         let journal = s.rows("SELECT kind, payload_json FROM journal WHERE session_id = 'a' ORDER BY seq", &[]).unwrap();
         assert_eq!(journal[0]["payload"]["cost"], 0.5);
         assert_eq!(journal[1]["payload"]["cost"], 1.25);

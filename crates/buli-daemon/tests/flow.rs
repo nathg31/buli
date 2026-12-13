@@ -209,6 +209,40 @@ async fn a_turn_costs_what_it_added_to_the_process_total() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_follow_up_thread_costs_only_its_own_turns() {
+    let t = boot().await;
+    let (_space, section, _repo) = dev_space(&t).await;
+    let sid = rpc(&t.buli, "session.create", json!({ "sectionId": section, "title": "Cost in threads", "workspace": "worktree", "branch": "john/cost-in-threads" })).await["id"].as_str().unwrap().to_string();
+    t.buli.store.exec("UPDATE sessions SET phase = 'summary' WHERE id = ?", &[json!(sid)]).unwrap();
+    let follow_up = rpc(&t.buli, "thread.create", json!({ "sessionId": sid })).await["id"].as_str().unwrap().to_string();
+    let sends: [(&str, Option<&str>); 6] = [("main one", None), ("main two", None), ("main three", None), ("follow-up one", Some(&follow_up)), ("main four", None), ("follow-up two", Some(&follow_up))];
+    for (n, (text, thread)) in sends.iter().enumerate() {
+        rpc(&t.buli, "session.send", json!({ "id": sid, "text": text, "thread": thread })).await;
+        wait_for("turn end", || finished_turn_costs(&t.buli, &sid).len() == n + 1).await;
+    }
+    let costs = finished_turn_costs(&t.buli, &sid);
+    for cost in &costs {
+        assert!((cost - 0.0123).abs() < 1e-9, "{costs:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_reporting_less_than_what_is_stored_stores_the_reported_total() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let sid = new_session(&t.buli, &section, "Cost drift").await;
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "first" })).await;
+    wait_for("turn end", || finished_turn_costs(&t.buli, &sid).len() == 1).await;
+    t.buli.store.exec("UPDATE turns SET cost_usd = 5 WHERE session_id = ?", &[json!(sid)]).unwrap();
+    t.buli.agents.stop(&sid);
+    wait_for("process gone", || !t.buli.agents.is_alive(&sid)).await;
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "second" })).await;
+    wait_for("turn end", || finished_turn_costs(&t.buli, &sid).len() == 2).await;
+    let costs = finished_turn_costs(&t.buli, &sid);
+    assert!((costs[1] - 0.0246).abs() < 1e-9, "{costs:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_resumed_process_costs_only_its_own_turns() {
     let t = boot().await;
     let (_, section) = general_space(&t.buli).await;
