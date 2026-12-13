@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, choiceQuestions, dateLabel, duration, findMarks, formatBytes, groupTranscript, joinAnswer, parseInline, parseMarkdown, relTime, slug, splitName, stepLabel, tokens, toolArg, toolLabel } from "../lib";
+import { ago, choiceQuestions, dateLabel, duration, findMarks, formatBytes, groupTranscript, joinAnswer, parseInline, parseMarkdown, relTime, slug, splitName, stepLabel, tokens, toolArg, toolLabel, waitingLabel } from "../lib";
 import type { JournalItem } from "../types";
 
 const row = (seq: number, kind: JournalItem["kind"], payload: unknown): JournalItem => ({ sessionId: "s", seq, ts: 0, kind, phase: null, revision: 1, payload });
@@ -168,6 +168,11 @@ describe("groupTranscript", () => {
       row(6, "permission", { requestId: "t", tool: "Bash", status: "allowed" }),
     ]);
     expect(blocks.map((b) => (b.type === "item" ? b.item.payload.tool : "tools"))).toEqual(["AskUserQuestion", "ExitPlanMode", "tools"]);
+  });
+  it("says what a pending request waits for", () => {
+    expect(waitingLabel("AskUserQuestion")).toBe("Waiting for your answer");
+    expect(waitingLabel("ExitPlanMode")).toBe("Waiting for your approval");
+    expect(waitingLabel("Bash")).toBe("Waiting for your permission");
   });
   it("joins several picks and a written answer with commas", () => {
     expect(joinAnswer(["Mon", "Wed"], "")).toBe("Mon, Wed");

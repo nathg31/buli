@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { rpc } from "../api";
 import { onAttach } from "../attachBus";
 import { buildCommands } from "../commands";
-import { duration, liveActivity } from "../lib";
+import { duration, liveActivity, waitingLabel } from "../lib";
 import { archiveSession, restoreSession } from "../sessionActions";
 import { useJournal, useQuery, useStore } from "../store";
 import { useFileDrop } from "../useFileDrop";
@@ -161,8 +161,8 @@ export function SessionView({
     if (ws.unread > 0) rpc("session.update", { id: ws.id, unread: false }).catch(() => {});
   }, [ws.id, ws.unread]);
 
-  const pendingPermission = items.some((i) => i.kind === "permission" && i.payload.status === "pending");
-  const busy = ws.status === "running" || pendingPermission;
+  const pendingPermission = items.find((i) => i.kind === "permission" && i.payload.status === "pending");
+  const busy = ws.status === "running" || !!pendingPermission;
   useEffect(() => {
     if (!busy) return;
     const id = window.setInterval(() => setNow(Date.now()), 1000);
@@ -597,7 +597,7 @@ export function SessionView({
               {busy && viewingActive && (
                 <div className="working" role="status">
                   <span className="bar" />
-                  {pendingPermission ? "Waiting for your permission" : `${liveActivity(log)} · ${elapsed}`}
+                  {pendingPermission ? waitingLabel(pendingPermission.payload.tool) : `${liveActivity(log)} · ${elapsed}`}
                 </div>
               )}
             </div>

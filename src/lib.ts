@@ -144,6 +144,8 @@ const hasOwnCard = (tool: unknown) => tool === choiceTool || tool === planTool;
 
 const answered = (it: JournalItem) => it.kind === "permission" && it.payload.status !== "pending" && !hasOwnCard(it.payload.tool);
 
+export const waitingLabel = (tool: unknown) => (tool === choiceTool ? "Waiting for your answer" : tool === planTool ? "Waiting for your approval" : "Waiting for your permission");
+
 export interface ChoiceQuestion {
   question: string;
   header?: string;

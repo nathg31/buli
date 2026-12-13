@@ -574,6 +574,7 @@ test("Claude asks choice questions: pick one, pick several, or write my own answ
   const card = page.getByRole("group", { name: "Questions from Claude" });
   await expect(card).toContainText("Which colour?");
   await expect(card).toContainText("Which days?");
+  await expect(page.locator(".working")).toHaveText("Waiting for your answer");
   const sendAnswers = card.getByRole("button", { name: "Send answers" });
   await card.getByRole("button", { name: /^Blue/ }).click();
   await card.getByRole("button", { name: /^Mon/ }).click();
@@ -611,6 +612,7 @@ test("Claude plans: ask for changes from Needs review, then approve in the sessi
   await send(page, "[[exitplan]]");
   const card = page.getByRole("group", { name: "Plan to approve" });
   await expect(card).toContainText("Add the link helper");
+  await expect(page.locator(".working")).toHaveText("Waiting for your approval");
   await expect(mode).toHaveText("Plan");
   await page.locator(".sidebar .rail-btn[aria-label=\"Needs review\"]").click();
   const inbox = page.getByRole("region", { name: "Needs review" });
