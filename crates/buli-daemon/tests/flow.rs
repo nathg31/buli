@@ -1780,6 +1780,7 @@ async fn a_session_starts_a_child_then_reads_messages_renames_and_changes_its_mo
     assert_eq!(turn_models(&t.buli, &child), ["haiku"]);
     let shown_user_text: Vec<String> = journal(&t.buli, &child).iter().filter(|r| r["kind"] == "user").map(|r| r["payload"]["text"].as_str().unwrap().to_string()).collect();
     assert_eq!(shown_user_text, ["do the thing"]);
+    t.buli.journal_append(&child, "user", json!({ "text": "internal note", "hidden": true }), None, None).unwrap();
     let events: Value = serde_json::from_str(&mcp_tool(&t.buli, &parent, "list_events", json!({ "session_id": child })).await.unwrap()).unwrap();
     let last_message = events["messages"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last_message["role"], "assistant");
