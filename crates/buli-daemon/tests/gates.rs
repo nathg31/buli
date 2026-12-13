@@ -39,6 +39,36 @@ fn every_form_of_git_push_needs_a_click() {
         ("# don't amend\ngit commit -m x\ngit push", PUSH),
         ("echo a #b\ngit push", PUSH),
         ("timeout 120 git push", PUSH),
+        ("timeout 30s git push", PUSH),
+        ("sudo -u me git push", PUSH),
+        ("sudo -E -g staff git push", PUSH),
+        ("env -u HOME git push", PUSH),
+        ("cat > /tmp/body.md <<'EOF'\nWe don't retry here.\nEOF\ngh pr create --title x --body-file /tmp/body.md", PULL_REQUEST),
+        ("cat > notes.md <<'EOF'\nIt's done\nEOF\ngit push", PUSH),
+        ("cat > notes.md <<EOF\nIt's done\nEOF\ngit push", PUSH),
+        ("cat > notes.md <<\"EOF\"\nIt's done\nEOF\ngit push", PUSH),
+        ("cat > notes.md <<-EOF\n\tIt's done\n\tEOF\ngit push", PUSH),
+        ("cat <<'A' > a.md <<'B'\nit's\nA\ndon't\nB\ngit push", PUSH),
+        ("git commit -m \"$(cat <<'EOF'\nfix (edge\nEOF\n)\" && git push", PUSH),
+        ("git commit -m \"$(cat <<'EOF'\nfix: don't crash\n\nbody )\nEOF\n)\" && git push", PUSH),
+        ("git commit -m \"$(echo 'a (b')\" && git push", PUSH),
+        ("echo \"it's\" && git push", PUSH),
+        ("echo 'don\\'t'; git push", PUSH),
+        ("echo $((1 + 2)) && git push", PUSH),
+        ("echo \"unclosed ; git push", PUSH),
+        ("echo 'unclosed ; git push", PUSH),
+        ("echo $(unclosed ; git push", PUSH),
+        ("echo `unclosed ; git push", PUSH),
+        ("cat <<EOF\nnever ends\ngit push", PUSH),
+        ("cat <<EOF", None),
+        ("echo $(echo a; echo git push", PUSH),
+        ("echo git push <<EOF", PUSH),
+        ("x=$(echo git push <<EOF) && true", PUSH),
+        ("echo `echo git push", PUSH),
+        ("echo ' gh pr create", PULL_REQUEST),
+        ("echo ' gh issue comment 3", COMMENT),
+        ("echo ' gh api x -f a=b", COMMENT),
+        ("echo ' git -C x push", PUSH),
         ("nice -n 5 git push", PUSH),
         ("env -i git push", PUSH),
         ("{ git push; }", PUSH),
@@ -142,6 +172,13 @@ fn reads_stay_free() {
         ("git checkout -b push", None),
         ("git stash push -m x", None),
         ("echo push", None),
+        ("cat <<-EOF\n\tgit push\n\tEOF\ngit status", None),
+        ("cat > a.md <<'EOF'\ngit push\ngh pr create\nEOF\ngit status", None),
+        ("git commit -m \"$(cat <<'EOF'\nrun git push later (maybe\nEOF\n)\"", None),
+        ("echo 'it's fine", None),
+        ("echo \"unclosed git status", None),
+        ("timeout 30s git status", None),
+        ("sudo -u me ls", None),
         ("echo 'it'\\''s' git push", None),
         ("git status # git push", None),
         ("echo git push", None),
@@ -189,7 +226,7 @@ fn hostile_commands_do_not_crash_and_stay_free_when_nothing_matches() {
         ("sh -c ''", None),
         ("eval", None),
     ]);
-    assert_eq!(gate_for_command("echo \"unterminated git push"), None);
+    assert_eq!(gate_for_command("echo \"unterminated git push"), PUSH);
     assert_eq!(gate_for_command("git push '"), PUSH);
 }
 
@@ -198,8 +235,14 @@ fn a_very_long_command_is_read_to_the_end() {
     let long_echo = format!("echo {}", "a ".repeat(200_000));
     assert_eq!(gate_for_command(&long_echo), None);
     assert_eq!(gate_for_command(&format!("{long_echo}; git push")), PUSH);
-    assert_eq!(gate_for_command(&format!("{}git push{}", "$(".repeat(100_000), ")".repeat(100_000))), None, "nesting past the limit is not followed");
+    assert_eq!(gate_for_command(&format!("{}git push{}", "$(".repeat(100_000), ")".repeat(100_000))), PUSH, "nesting past the limit falls back to scanning the text");
+    assert_eq!(gate_for_command(&format!("{}git status{}", "$(".repeat(100_000), ")".repeat(100_000))), None);
     assert_eq!(gate_for_command(&format!("{}git push{}", "$(".repeat(5), ")".repeat(5))), PUSH);
+    let mut nested_eval = "git push".to_string();
+    for _ in 0..12 {
+        nested_eval = format!("eval '{}'", nested_eval.replace('\'', "'\\''"));
+    }
+    assert_eq!(gate_for_command(&nested_eval), PUSH);
 }
 
 #[test]

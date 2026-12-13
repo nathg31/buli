@@ -21,6 +21,7 @@ impl Gate {
 
 const MAX_NESTING: usize = 8;
 const WORDS_BEFORE_COMMAND: &[&str] = &["rtk", "proxy", "env", "command", "time", "timeout", "nice", "nohup", "sudo", "exec", "xargs", "{", "}", "if", "then", "do", "else", "elif", "while", "until", "!"];
+const WRAPPER_OPTIONS_WITH_VALUE: &[&str] = &["-u", "-g", "-h", "-p", "-C", "-r", "-t", "-U", "-D"];
 const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash"];
 const GIT_OPTIONS_WITH_VALUE: &[&str] = &["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"];
 const PR_ACTIONS_NEEDING_CLICK: &[&str] = &["create", "edit", "ready", "merge", "close", "reopen", "review", "update-branch", "revert"];
@@ -47,19 +48,34 @@ pub fn gate_for_command(command: &str) -> Option<Gate> {
 }
 
 fn gate_for_command_at(command: &str, depth: usize) -> Option<Gate> {
-    split_simple_commands(command, depth).iter().find_map(|words| gate_for_words(words, depth))
+    let chars: Vec<char> = command.chars().collect();
+    let parsed = parse_commands(&chars, 0, depth, false);
+    parsed.commands.iter().find_map(|words| gate_for_words(words, depth)).or_else(|| if parsed.complete { None } else { gate_in_loose_text(command) })
 }
 
-fn split_simple_commands(command: &str, depth: usize) -> Vec<Vec<String>> {
+struct ParsedCommands {
+    commands: Vec<Vec<String>>,
+    complete: bool,
+    next: usize,
+}
+
+struct Heredoc {
+    delimiter: String,
+    strips_tabs: bool,
+}
+
+fn parse_commands(chars: &[char], start: usize, depth: usize, in_substitution: bool) -> ParsedCommands {
     if depth > MAX_NESTING {
-        return vec![];
+        return ParsedCommands { commands: vec![], complete: false, next: chars.len() };
     }
-    let chars: Vec<char> = command.chars().collect();
     let mut commands: Vec<Vec<String>> = vec![];
+    let mut complete = true;
     let mut words: Vec<String> = vec![];
     let mut word = String::new();
     let mut in_word = false;
-    let mut i = 0;
+    let mut group_depth = 0;
+    let mut heredocs: Vec<Heredoc> = vec![];
+    let mut i = start;
     let end_word = |words: &mut Vec<String>, word: &mut String, in_word: &mut bool| {
         if *in_word {
             words.push(std::mem::take(word));
@@ -67,13 +83,13 @@ fn split_simple_commands(command: &str, depth: usize) -> Vec<Vec<String>> {
         }
     };
     while i < chars.len() {
-        if let Some((inner, next)) = substitution_at(&chars, i) {
-            commands.extend(split_simple_commands(&inner, depth + 1));
-            i = next;
+        if let Some(inside) = parse_substitution(chars, i, depth) {
+            commands.extend(inside.commands);
+            complete &= inside.complete;
+            i = inside.next;
             continue;
         }
-        let c = chars[i];
-        match c {
+        match chars[i] {
             '\'' => {
                 in_word = true;
                 i += 1;
@@ -81,6 +97,7 @@ fn split_simple_commands(command: &str, depth: usize) -> Vec<Vec<String>> {
                     word.push(chars[i]);
                     i += 1;
                 }
+                complete &= i < chars.len();
             }
             '"' => {
                 in_word = true;
@@ -88,14 +105,16 @@ fn split_simple_commands(command: &str, depth: usize) -> Vec<Vec<String>> {
                 while i < chars.len() && chars[i] != '"' {
                     if chars[i] == '\\' && i + 1 < chars.len() {
                         i += 1;
-                    } else if let Some((inner, next)) = substitution_at(&chars, i) {
-                        commands.extend(split_simple_commands(&inner, depth + 1));
-                        i = next;
+                    } else if let Some(inside) = parse_substitution(chars, i, depth) {
+                        commands.extend(inside.commands);
+                        complete &= inside.complete;
+                        i = inside.next;
                         continue;
                     }
                     word.push(chars[i]);
                     i += 1;
                 }
+                complete &= i < chars.len();
             }
             '\\' if chars.get(i + 1) == Some(&'\n') => i += 1,
             '\\' => {
@@ -111,7 +130,35 @@ fn split_simple_commands(command: &str, depth: usize) -> Vec<Vec<String>> {
                 }
                 continue;
             }
-            ';' | '&' | '|' | '\n' | '(' | ')' => {
+            '<' if chars.get(i + 1) == Some(&'<') && chars.get(i + 2) != Some(&'<') => {
+                let (heredoc, next) = read_heredoc_start(chars, i + 2);
+                heredocs.push(heredoc);
+                i = next;
+                continue;
+            }
+            '\n' => {
+                end_word(&mut words, &mut word, &mut in_word);
+                if !words.is_empty() {
+                    commands.push(std::mem::take(&mut words));
+                }
+                let (next, terminated) = skip_heredoc_bodies(chars, i + 1, &mut heredocs);
+                complete &= terminated;
+                i = next;
+                continue;
+            }
+            ')' if group_depth == 0 && in_substitution => {
+                end_word(&mut words, &mut word, &mut in_word);
+                if !words.is_empty() {
+                    commands.push(std::mem::take(&mut words));
+                }
+                return ParsedCommands { commands, complete: complete && heredocs.is_empty(), next: i + 1 };
+            }
+            ';' | '&' | '|' | '(' | ')' => {
+                if chars[i] == '(' {
+                    group_depth += 1;
+                } else if chars[i] == ')' && group_depth > 0 {
+                    group_depth -= 1;
+                }
                 end_word(&mut words, &mut word, &mut in_word);
                 if !words.is_empty() {
                     commands.push(std::mem::take(&mut words));
@@ -129,39 +176,82 @@ fn split_simple_commands(command: &str, depth: usize) -> Vec<Vec<String>> {
     if !words.is_empty() {
         commands.push(words);
     }
-    commands
+    ParsedCommands { commands, complete: complete && !in_substitution && heredocs.is_empty(), next: chars.len() }
 }
 
-fn substitution_at(chars: &[char], i: usize) -> Option<(String, usize)> {
+fn parse_substitution(chars: &[char], i: usize, depth: usize) -> Option<ParsedCommands> {
     match chars[i] {
-        '$' if chars.get(i + 1) == Some(&'(') => Some(text_in_dollar_parentheses(chars, i + 2)),
-        '`' => Some(text_in_backticks(chars, i + 1)),
+        '$' if chars.get(i + 1) == Some(&'(') => Some(parse_commands(chars, i + 2, depth + 1, true)),
+        '`' => {
+            let end = chars[i + 1..].iter().position(|c| *c == '`').map(|p| i + 1 + p);
+            let inner: Vec<char> = chars[i + 1..end.unwrap_or(chars.len())].to_vec();
+            let inside = parse_commands(&inner, 0, depth + 1, false);
+            Some(ParsedCommands { commands: inside.commands, complete: inside.complete && end.is_some(), next: end.map_or(chars.len(), |e| e + 1) })
+        }
         _ => None,
     }
 }
 
-fn text_in_dollar_parentheses(chars: &[char], start: usize) -> (String, usize) {
-    let mut depth = 1;
+fn read_heredoc_start(chars: &[char], start: usize) -> (Heredoc, usize) {
     let mut i = start;
+    let strips_tabs = chars.get(i) == Some(&'-');
+    if strips_tabs {
+        i += 1;
+    }
+    while i < chars.len() && (chars[i] == ' ' || chars[i] == '\t') {
+        i += 1;
+    }
+    let mut delimiter = String::new();
+    let quote = chars.get(i).copied().filter(|c| *c == '\'' || *c == '"');
+    if quote.is_some() {
+        i += 1;
+    }
     while i < chars.len() {
-        match chars[i] {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    break;
-                }
-            }
-            _ => {}
+        let c = chars[i];
+        if quote.is_some_and(|q| q == c) {
+            i += 1;
+            break;
+        }
+        if quote.is_none() && (c.is_whitespace() || ";&|()<>".contains(c)) {
+            break;
+        }
+        if c != '\\' || quote.is_some() {
+            delimiter.push(c);
         }
         i += 1;
     }
-    (chars[start..i.min(chars.len())].iter().collect(), i + 1)
+    (Heredoc { delimiter, strips_tabs }, i)
 }
 
-fn text_in_backticks(chars: &[char], start: usize) -> (String, usize) {
-    let end = chars[start..].iter().position(|c| *c == '`').map_or(chars.len(), |p| start + p);
-    (chars[start..end].iter().collect(), end + 1)
+fn skip_heredoc_bodies(chars: &[char], start: usize, heredocs: &mut Vec<Heredoc>) -> (usize, bool) {
+    let mut i = start;
+    for heredoc in heredocs.drain(..) {
+        loop {
+            if i >= chars.len() {
+                return (chars.len(), false);
+            }
+            let end = chars[i..].iter().position(|c| *c == '\n').map_or(chars.len(), |p| i + p);
+            let line: String = chars[i..end].iter().collect();
+            i = (end + 1).min(chars.len());
+            let line = if heredoc.strips_tabs { line.trim_start_matches('\t') } else { line.as_str() };
+            if line == heredoc.delimiter {
+                break;
+            }
+        }
+    }
+    (i, true)
+}
+
+fn gate_in_loose_text(text: &str) -> Option<Gate> {
+    let loose: String = text.chars().map(|c| if "'\"`\\$".contains(c) { ' ' } else { c }).collect();
+    loose.split(|c| ";&|()<>\n".contains(c)).find_map(|segment| {
+        let words: Vec<String> = segment.split_whitespace().map(String::from).collect();
+        (0..words.len()).find_map(|at| match words[at].rsplit('/').next().unwrap_or_default() {
+            "git" => gate_for_git(&words[at + 1..]),
+            "gh" => gate_for_gh(&words[at + 1..]),
+            _ => None,
+        })
+    })
 }
 
 fn is_variable_assignment(word: &str) -> bool {
@@ -169,15 +259,21 @@ fn is_variable_assignment(word: &str) -> bool {
 }
 
 fn gate_for_words(words: &[String], depth: usize) -> Option<Gate> {
+    let mut start = 0;
     let mut after_wrapper = false;
-    let start = words.iter().position(|w| {
-        if WORDS_BEFORE_COMMAND.contains(&w.as_str()) {
+    while let Some(word) = words.get(start) {
+        if WORDS_BEFORE_COMMAND.contains(&word.as_str()) {
             after_wrapper = true;
-            return false;
+            start += 1;
+        } else if is_variable_assignment(word) || (after_wrapper && word.starts_with(|c: char| c.is_ascii_digit())) {
+            start += 1;
+        } else if after_wrapper && word.starts_with('-') {
+            start += if WRAPPER_OPTIONS_WITH_VALUE.contains(&word.as_str()) { 2 } else { 1 };
+        } else {
+            break;
         }
-        !is_variable_assignment(w) && !(after_wrapper && (w.starts_with('-') || w.chars().all(|c| c.is_ascii_digit())))
-    })?;
-    let program = words[start].rsplit('/').next().unwrap_or_default();
+    }
+    let program = words.get(start)?.rsplit('/').next().unwrap_or_default();
     let args = &words[start + 1..];
     match program {
         "git" => gate_for_git(args),

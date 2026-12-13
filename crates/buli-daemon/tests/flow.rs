@@ -2363,6 +2363,7 @@ async fn an_idle_process_is_kept_while_its_background_command_runs() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     buli.reap_idle();
     assert!(!buli.agents.is_alive(&child), "nothing runs any more");
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn hook_endpoint_needs_the_token_and_asks_only_for_commands_that_need_a_click() {
