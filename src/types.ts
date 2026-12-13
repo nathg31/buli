@@ -296,7 +296,7 @@ export interface Snapshot {
   defaultAgent: string | null;
   usage: Usage;
   attentionCount: Record<string, number>;
-  settings: { theme: "light" | "dark"; ui: Record<string, unknown>; notifications: boolean; permissionMode: string; allowBypass: boolean; autoCompactWindow?: "auto" | number | null; /** Which modules are on, by id; a missing one is on. */ modules?: Record<string, boolean> };
+  settings: { theme: "light" | "dark"; ui: Record<string, unknown>; notifications: boolean; permissionMode: string; defaultModel: string; allowBypass: boolean; autoCompactWindow?: "auto" | number | null; /** Which modules are on, by id; a missing one is on. */ modules?: Record<string, boolean> };
   daemon: { version: string; startedAt: number; dataDir: string; user: string; demo: boolean };
 }
 
@@ -437,6 +437,7 @@ export const models = [
   { id: "fable", name: "Fable 5.2", desc: "Most capable" },
   { id: "sonnet", name: "Sonnet 5.5", desc: "Balanced" },
   { id: "haiku", name: "Haiku 5.5", desc: "Fast" },
+  { id: "opusplan", name: "Opus Plan", desc: "Opus plans, Sonnet codes" },
 ];
 /** Effort levels, as Claude Code's `--effort` takes them. */
 export const efforts: { id: string; name: string; note?: string; warn?: string }[] = [
@@ -449,7 +450,7 @@ export const efforts: { id: string; name: string; note?: string; warn?: string }
 export const effortName = (id: string) => efforts.find((e) => e.id === id)?.name ?? id[0].toUpperCase() + id.slice(1);
 /** What a composer with no session yet passes to `session.create`. */
 export interface SessionOptions {
-  model: string;
+  model?: string;
   effort: string;
   fast: boolean;
   permissionMode: string;

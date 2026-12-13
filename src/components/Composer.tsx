@@ -50,6 +50,7 @@ interface Props {
   prefill?: { text: string; n: number };
   /** Messages queued while Claude works, shown on top of the box: send now, edit, or drop. */
   queue?: QueuedMessage[];
+  startModel?: string;
   /** Space-level instructions sent along with every new session. */
   context?: { label: string; text: string };
   /** Files offered after typing `@`. */
@@ -62,7 +63,7 @@ interface Props {
   extra?: React.ReactNode;
 }
 
-export function Composer({ onSend, onCommand, commands = [], session, initialDraft, initialAttachments, dropApi, busy, onStop, placeholder, autoFocus, prefill, context, files, blocked, disabled, queue, extra }: Props) {
+export function Composer({ onSend, onCommand, commands = [], session, initialDraft, initialAttachments, dropApi, busy, onStop, placeholder, autoFocus, prefill, context, files, blocked, disabled, queue, extra, startModel }: Props) {
   const { act, toast, snap } = useStore();
   const [text, setText] = useState(initialDraft ?? "");
   const [attachments, setAttachments] = useState<Attachment[]>(initialAttachments ?? []);
@@ -76,14 +77,15 @@ export function Composer({ onSend, onCommand, commands = [], session, initialDra
   const [menu, setMenu] = useState<null | "model" | "effort" | "mode">(null);
   const [cursor, setCursor] = useState(0);
   const [dismissed, setDismissed] = useState(false);
-  const [localOpts, setLocalOpts] = useState<SessionOptions>({ model: "opus", effort: "medium", fast: false, permissionMode: snap.settings.permissionMode ?? "auto" });
+  const [localOpts, setLocalOpts] = useState<SessionOptions>({ model: startModel, effort: "medium", fast: false, permissionMode: snap.settings.permissionMode ?? "auto" });
   const [fileList, setFileList] = useState<string[] | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const model = models.find((m) => m.id === (session?.model ?? localOpts.model)) ?? { id: session?.model ?? "opus", name: session?.model ?? "opus", desc: "" };
+  const modelId = session?.model ?? localOpts.model ?? snap.settings.defaultModel;
+  const model = models.find((m) => m.id === modelId) ?? { id: modelId, name: modelId, desc: "" };
   const effort = session?.effort ?? localOpts.effort;
   const fast = session ? session.fast === 1 : localOpts.fast;
   const permissionMode = session?.permissionMode ?? localOpts.permissionMode;

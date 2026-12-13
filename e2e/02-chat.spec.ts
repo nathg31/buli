@@ -85,6 +85,16 @@ test("slash commands, model, effort and plan mode", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Model" })).toContainText("Sonnet");
 
+  await send(page, "/model opus");
+  await expect(page.getByRole("button", { name: "Model" })).toContainText("Opus 5.5");
+  await send(page, "/model opusplan");
+  await expect(page.getByRole("button", { name: "Model" })).toContainText("Opus Plan");
+  await page.getByRole("button", { name: "Model" }).click();
+  await page.getByRole("menuitemradio", { name: /Sonnet/ }).click();
+  await page.getByRole("button", { name: "Model" }).click();
+  await page.getByRole("menuitemradio", { name: /Opus Plan/ }).click();
+  await expect(page.getByRole("button", { name: "Model" })).toContainText("Opus Plan");
+
   await page.getByRole("button", { name: "Model" }).click();
   await page.getByRole("menuitemradio", { name: /Haiku/ }).click();
   await expect(page.getByRole("button", { name: "Model" })).toContainText("Haiku");
@@ -522,10 +532,18 @@ test("the space context is given to Claude for new sessions", async ({ page }) =
   await idle(page);
 });
 
+test("ephemeral chat: its message box shows Opus 5.5, the model that chat runs on", async ({ page }) => {
+  await strategy(page);
+  await page.keyboard.press("ControlOrMeta+Shift+n");
+  const chat = page.getByRole("dialog", { name: "Ephemeral chat" });
+  await expect(chat.getByRole("button", { name: "Model and effort" })).toContainText("Opus 5.5");
+});
+
 test("overview: the composer starts a session with its first message and options", async ({ page }) => {
   await strategy(page);
   await page.locator(".sidebar").getByRole("button", { name: "Overview" }).click();
   const home = page.getByRole("region", { name: "Overview" });
+  await expect(home.getByRole("button", { name: "Model and effort" })).toContainText("Opus Plan");
   await pickEffort(page, "Low", home);
   await home.getByRole("textbox", { name: "Message" }).fill("Compare three pricing models");
   await home.getByRole("textbox", { name: "Message" }).press("Enter");
@@ -536,6 +554,7 @@ test("overview: the composer starts a session with its first message and options
   await expect(page.locator(".m-text")).toHaveText("Echo: Compare three pricing models");
   await idle(page);
   expect((await session("Compare three pricing models")).effort).toBe("low");
+  expect((await session("Compare three pricing models")).model).toBe("opusplan");
 
   // The overview lists it under its space and opens it on click.
   await page.locator(".sidebar").getByRole("button", { name: "Overview" }).click();

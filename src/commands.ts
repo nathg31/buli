@@ -13,7 +13,7 @@ export interface SlashCommand {
 
 const known: Record<string, Omit<SlashCommand, "name">> = {
   clear: { description: "Start Claude from a fresh context (history stays visible)", local: true },
-  model: { description: "Set the model for this session", args: "[opus|fable|sonnet|haiku]", local: true },
+  model: { description: "Set the model for this session", args: "[opus|opusplan|fable|sonnet|haiku]", local: true },
   plan: { description: "Plan mode: research and propose before editing", local: true },
   compact: { description: "Summarize the conversation to free up context", args: "[instructions]" },
   context: { description: "Show current context usage" },

@@ -376,6 +376,33 @@ async fn new_sessions_do_not_ask_unless_the_user_wants_them_to() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn new_sessions_start_on_the_model_chosen_in_settings() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    assert_eq!(rpc(&t.buli, "snapshot", json!({})).await["settings"]["defaultModel"], "opusplan");
+    let planner = new_session(&t.buli, &section, "Planner").await;
+    assert_eq!(t.buli.session(&planner).unwrap()["model"], "opusplan");
+
+    rpc(&t.buli, "settings.set", json!({ "key": "defaultModel", "value": "sonnet" })).await;
+    let coder = new_session(&t.buli, &section, "Coder").await;
+    assert_eq!(t.buli.session(&coder).unwrap()["model"], "sonnet");
+    assert_eq!(t.buli.session(&planner).unwrap()["model"], "opusplan");
+    let fast = rpc(&t.buli, "session.create", json!({ "sectionId": section, "title": "Fast", "model": "haiku" })).await["id"].as_str().unwrap().to_string();
+    assert_eq!(t.buli.session(&fast).unwrap()["model"], "haiku");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn usage_by_model_names_the_model_the_session_ran_on() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let sid = new_session(&t.buli, &section, "Plan then code").await;
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "hello" })).await;
+    replied(&t.buli, &sid, "Echo: hello").await;
+    let usage = rpc(&t.buli, "usage.get", json!({})).await;
+    assert_eq!(usage["byModel"], json!([{ "name": "opusplan", "share": 100.0 }]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn dont_ask_again_and_mode_changes_reach_the_running_process() {
     let t = boot().await;
     let (_, section) = general_space(&t.buli).await;
@@ -1408,6 +1435,7 @@ async fn an_ide_chat_runs_in_the_checkout_and_carries_code_excerpts() {
     let id = rpc(&t.buli, "ide.chatCreate", json!({ "spaceId": space, "checkoutId": work })).await["id"].as_str().unwrap().to_string();
     let s = t.buli.session(&id).unwrap();
     assert_eq!(s["surface"], "ide");
+    assert_eq!(s["model"], "opusplan");
     assert!(s["phase"].is_null(), "no phases in an IDE chat");
     assert_eq!(t.buli.session_cwd(&s), PathBuf::from(&wt), "runs in the worktree the IDE had open");
     let main = rpc(&t.buli, "ide.chatCreate", json!({ "spaceId": space, "checkoutId": "main" })).await["id"].as_str().unwrap().to_string();
