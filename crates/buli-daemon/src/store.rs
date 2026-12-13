@@ -330,6 +330,7 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE sessions ADD COLUMN position REAL NOT NULL DEFAULT 0;
     UPDATE sessions SET position = -updated_at;
     "#,
+    "ALTER TABLE sessions ADD COLUMN parent_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL;",
 ];
 
 /// Marks a migration that rebuilds a table: it runs with foreign keys off, and is kept only if

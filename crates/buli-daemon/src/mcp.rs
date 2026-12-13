@@ -3,6 +3,7 @@
 //! instead of us guessing them out of prose. Transport: MCP streamable HTTP, JSON responses.
 
 use crate::phases::cap;
+use crate::session_tools::{session_tools, SESSION_TOOL_NAMES};
 use crate::util::{new_id, now_ms, str_of, truncate};
 use crate::Buli;
 use anyhow::{anyhow, bail, Result};
@@ -184,10 +185,18 @@ impl Buli {
         if call {
             self.mcp_wait_for_stream(session_id, name).await;
         }
-        if !call || !name.starts_with("sim_") {
+        if !call {
             return self.mcp_handle(session_id, msg);
         }
-        let result = match self.sim_tool(session_id, name, &msg["params"]["arguments"]).await {
+        let args = &msg["params"]["arguments"];
+        let outcome = if name.starts_with("sim_") {
+            self.sim_tool(session_id, name, args).await
+        } else if SESSION_TOOL_NAMES.contains(&name) {
+            self.session_tool(session_id, name, args).await.map(|text| vec![json!({ "type": "text", "text": text })])
+        } else {
+            return self.mcp_handle(session_id, msg);
+        };
+        let result = match outcome {
             Ok(content) => json!({ "content": content }),
             Err(e) => json!({ "content": [{ "type": "text", "text": format!("Error: {e}") }], "isError": true }),
         };
@@ -212,6 +221,7 @@ impl Buli {
             "ping" => ok(json!({})),
             "tools/list" => {
                 let mut list = tools().as_array().cloned().unwrap_or_default();
+                list.extend(session_tools().as_array().cloned().unwrap_or_default());
                 if self.session(session_id).is_ok_and(|s| self.sim_tools_enabled(&s)) {
                     list.extend(sim_tools().as_array().cloned().unwrap_or_default());
                 }

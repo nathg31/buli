@@ -1071,7 +1071,7 @@ async fn http_api_requires_the_token_and_serves_mcp() {
     let (_, body) = post(&format!("/mcp/{sid}"), Some("test-token"), json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
     let tools = serde_json::from_str::<Value>(&body).unwrap()["result"]["tools"].clone();
     let names: Vec<&str> = tools.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    for n in ["save_artifact", "save_design", "report_review", "add_manual_test", "save_summary", "ask_user", "request_gate", "set_title"] {
+    for n in ["save_artifact", "save_design", "report_review", "add_manual_test", "save_summary", "ask_user", "request_gate", "set_title", "start_session", "send_message", "list_events", "list_sessions", "set_session_title", "set_session_model"] {
         assert!(names.contains(&n), "{n} missing");
     }
     assert_eq!(post(&format!("/mcp/{sid}"), Some("test-token"), json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).0, "202");
@@ -1726,4 +1726,273 @@ async fn session_mode_follows_the_cli_through_a_plan_and_a_restart() {
     rpc(&t.buli, "session.send", json!({ "id": sid, "text": "continue" })).await;
     replied(&t.buli, &sid, "Echo: continue").await;
     assert_eq!(rpc(&t.buli, "session.get", json!({ "id": sid })).await["meta"]["permissionMode"], "plan");
+}
+
+async fn mcp_tool(buli: &Core, sid: &str, tool: &str, args: Value) -> Result<String, String> {
+    let url = format!("{}/mcp/{sid}", buli.base_url.read().clone());
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } }).to_string();
+    let out = tokio::task::spawn_blocking(move || {
+        std::process::Command::new("curl")
+            .args(["-s", "-X", "POST", &url, "-H", "content-type: application/json", "-H", "Authorization: Bearer test-token", "-d", &body])
+            .output()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let text = reply["result"]["content"][0]["text"].as_str().unwrap().to_string();
+    if reply["result"]["isError"] == true { Err(text) } else { Ok(text) }
+}
+
+async fn start_child(buli: &Core, parent: &str, title: &str, prompt: &str) -> String {
+    let started = mcp_tool(buli, parent, "start_session", json!({ "title": title, "prompt": prompt })).await.unwrap();
+    serde_json::from_str::<Value>(&started).unwrap()["session_id"].as_str().unwrap().to_string()
+}
+
+fn turn_models(buli: &Core, sid: &str) -> Vec<String> {
+    buli.store.rows("SELECT model FROM turns WHERE session_id = ? ORDER BY started_at", &[json!(sid)]).unwrap().iter().filter_map(|r| r["model"].as_str().map(String::from)).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_starts_a_child_then_reads_messages_renames_and_changes_its_model() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+
+    let started = mcp_tool(
+        &t.buli,
+        &parent,
+        "start_session",
+        json!({ "title": "Child A", "prompt": "do the thing", "background": "standing rules", "model": "haiku", "effort": "low",
+                "initiation": "user_asked", "context": "fresh", "use_worktree": false, "source_branch": "main" }),
+    )
+    .await
+    .unwrap();
+    let child = serde_json::from_str::<Value>(&started).unwrap()["session_id"].as_str().unwrap().to_string();
+    let c = t.buli.session(&child).unwrap();
+    assert_eq!((c["parentSessionId"].as_str().unwrap(), c["sectionId"].as_str().unwrap(), c["title"].as_str().unwrap()), (parent.as_str(), section.as_str(), "Child A"));
+    assert_eq!((c["phase"].is_null(), c["model"].as_str().unwrap(), c["effort"].as_str().unwrap()), (true, "haiku", "low"));
+    let folder = t.buli.session_cwd(&c).to_string_lossy().to_string();
+    wait_for("child turn", || turn_done(&t.buli, &child)).await;
+    assert_eq!(turn_models(&t.buli, &child), ["haiku"]);
+    let shown_user_text: Vec<String> = journal(&t.buli, &child).iter().filter(|r| r["kind"] == "user").map(|r| r["payload"]["text"].as_str().unwrap().to_string()).collect();
+    assert_eq!(shown_user_text, ["do the thing"]);
+    t.buli.journal_append(&child, "user", json!({ "text": "internal note", "hidden": true }), None, None).unwrap();
+    let events: Value = serde_json::from_str(&mcp_tool(&t.buli, &parent, "list_events", json!({ "session_id": child })).await.unwrap()).unwrap();
+    let last_message = events["messages"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last_message["role"], "assistant");
+    let reply = last_message["text"].as_str().unwrap();
+    assert!(reply.contains("standing rules") && reply.contains("do the thing"), "{reply}");
+    assert_eq!(events["messages"].as_array().unwrap().len(), 2);
+    let one: Value = serde_json::from_str(&mcp_tool(&t.buli, &parent, "list_events", json!({ "session_id": child, "limit": 1 })).await.unwrap()).unwrap();
+    assert_eq!(one["messages"].as_array().unwrap().len(), 1);
+
+    let from_parent: Value = serde_json::from_str(&mcp_tool(&t.buli, &parent, "list_sessions", json!({ "linked": true })).await.unwrap()).unwrap();
+    assert_eq!(from_parent, json!([{ "session_id": child, "relation": "child", "title": "Child A", "status": status(&t.buli, &child), "branch": null, "cwd": folder, "model": "haiku" }]));
+    let from_child: Value = serde_json::from_str(&mcp_tool(&t.buli, &child, "list_sessions", json!({})).await.unwrap()).unwrap();
+    assert_eq!((from_child[0]["session_id"].as_str().unwrap(), from_child[0]["relation"].as_str().unwrap()), (parent.as_str(), "parent"));
+
+    mcp_tool(&t.buli, &parent, "set_session_title", json!({ "session_id": child, "title": "Child A renamed" })).await.unwrap();
+    mcp_tool(&t.buli, &child, "set_session_title", json!({ "session_id": "self", "title": "Child A by itself" })).await.unwrap();
+    mcp_tool(&t.buli, &child, "set_session_title", json!({ "session_id": parent, "title": "Supervisor renamed by child" })).await.unwrap();
+    assert_eq!(t.buli.session(&child).unwrap()["title"], "Child A by itself");
+    assert_eq!(t.buli.session(&parent).unwrap()["title"], "Supervisor renamed by child");
+
+    assert!(t.buli.agents.is_alive(&child));
+    mcp_tool(&t.buli, &parent, "set_session_model", json!({ "session_id": child, "model": "sonnet" })).await.unwrap();
+    assert_eq!(t.buli.session(&child).unwrap()["model"], "sonnet");
+    wait_for("child restarted", || !t.buli.agents.is_alive(&child)).await;
+    assert_eq!(mcp_tool(&t.buli, &parent, "send_message", json!({ "session_id": child, "message": "next" })).await.unwrap(), "delivered");
+    wait_for("second turn", || turn_models(&t.buli, &child).len() == 2 && turn_done(&t.buli, &child)).await;
+    assert_eq!(turn_models(&t.buli, &child), ["haiku", "sonnet"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_to_a_busy_session_waits_for_its_turn_to_end() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let child = start_child(&t.buli, &parent, "Slow child", "[[slow]] one two three four five six seven eight nine ten eleven twelve").await;
+    wait_for("child turn running", || t.buli.is_working(&child).unwrap()).await;
+
+    assert_eq!(mcp_tool(&t.buli, &parent, "send_message", json!({ "session_id": child, "message": "second" })).await.unwrap(), "queued");
+    assert!(!journal(&t.buli, &child).iter().any(|r| r["kind"] == "user" && r["payload"]["text"] == "second"), "not in the conversation yet");
+    assert_eq!(t.buli.store.scalar_i64("SELECT COUNT(*) FROM outbox WHERE session_id = ? AND state = 'held'", &[json!(child)]).unwrap(), 1);
+
+    wait_for("queued message delivered", || journal(&t.buli, &child).iter().any(|r| r["kind"] == "text" && r["payload"]["text"] == "Echo: second")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_cannot_reach_sessions_outside_its_family() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let stranger = new_session(&t.buli, &section, "Stranger").await;
+    let first_child = start_child(&t.buli, &parent, "First child", "one").await;
+    let second_child = start_child(&t.buli, &parent, "Second child", "two").await;
+    wait_for("children turns", || turn_done(&t.buli, &first_child) && turn_done(&t.buli, &second_child)).await;
+    let stranger_journal_before = journal(&t.buli, &stranger).len();
+    let stranger_model_before = t.buli.session(&stranger).unwrap()["model"].clone();
+
+    let attempts = |target: &str| {
+        vec![
+            ("send_message", json!({ "session_id": target, "message": "hello" })),
+            ("list_events", json!({ "session_id": target })),
+            ("set_session_title", json!({ "session_id": target, "title": "Taken over" })),
+            ("set_session_model", json!({ "session_id": target, "model": "haiku" })),
+        ]
+    };
+    for (caller, target) in [(&parent, &stranger), (&stranger, &first_child), (&first_child, &second_child), (&first_child, &stranger)] {
+        for (tool, args) in attempts(target) {
+            let refused = mcp_tool(&t.buli, caller, tool, args).await.unwrap_err();
+            assert!(refused.contains("is not this session, its parent or one started from it"), "{tool}: {refused}");
+        }
+    }
+    assert_eq!(t.buli.session(&stranger).unwrap()["title"], "Stranger");
+    assert_eq!(t.buli.session(&stranger).unwrap()["model"], stranger_model_before);
+    assert_eq!(t.buli.session(&first_child).unwrap()["title"], "First child");
+    assert_eq!(journal(&t.buli, &stranger).len(), stranger_journal_before);
+    assert_eq!(turn_models(&t.buli, &second_child).len(), 1);
+    assert_eq!(mcp_tool(&t.buli, &stranger, "list_sessions", json!({})).await.unwrap(), "[]");
+
+    for (tool, args) in attempts(&parent) {
+        mcp_tool(&t.buli, &first_child, tool, args).await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_seventh_live_child_is_refused_until_one_is_done_or_archived() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let mut children = vec![];
+    for n in 1..=6 {
+        children.push(start_child(&t.buli, &parent, &format!("Child {n}"), "go").await);
+    }
+    let refused = mcp_tool(&t.buli, &parent, "start_session", json!({ "title": "Child 7", "prompt": "go" })).await.unwrap_err();
+    assert!(refused.contains("still live"), "{refused}");
+    assert_eq!(t.buli.store.scalar_i64("SELECT COUNT(*) FROM sessions WHERE parent_session_id = ?", &[json!(parent)]).unwrap(), 6);
+
+    rpc(&t.buli, "session.update", json!({ "id": children[0], "status": "done" })).await;
+    start_child(&t.buli, &parent, "Child 7", "go").await;
+    assert!(mcp_tool(&t.buli, &parent, "start_session", json!({ "title": "Child 8", "prompt": "go" })).await.is_err());
+
+    rpc(&t.buli, "session.archive", json!({ "id": children[1] })).await;
+    start_child(&t.buli, &parent, "Child 8", "go").await;
+    assert!(mcp_tool(&t.buli, &parent, "start_session", json!({ "title": "Child 9", "prompt": "go" })).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_or_archiving_a_parent_leaves_its_children_alone() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let archived_parent = new_session(&t.buli, &section, "Archived supervisor").await;
+    let deleted_parent = new_session(&t.buli, &section, "Deleted supervisor").await;
+    let child_of_archived = start_child(&t.buli, &archived_parent, "Child of archived", "go").await;
+    let child_of_deleted = start_child(&t.buli, &deleted_parent, "Child of deleted", "go").await;
+    wait_for("children turns", || turn_done(&t.buli, &child_of_archived) && turn_done(&t.buli, &child_of_deleted)).await;
+
+    rpc(&t.buli, "session.archive", json!({ "id": archived_parent })).await;
+    rpc(&t.buli, "session.delete", json!({ "id": deleted_parent })).await;
+
+    let archived_child = t.buli.session(&child_of_archived).unwrap();
+    assert!(archived_child["archivedAt"].is_null());
+    assert_eq!(archived_child["parentSessionId"], archived_parent.as_str());
+    let orphan = t.buli.session(&child_of_deleted).unwrap();
+    assert!(orphan["archivedAt"].is_null() && orphan["parentSessionId"].is_null());
+    let snapshot = rpc(&t.buli, "snapshot", json!({})).await;
+    let listed: Vec<&str> = snapshot["sessions"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
+    assert!(listed.contains(&child_of_archived.as_str()) && listed.contains(&child_of_deleted.as_str()));
+    assert!(mcp_tool(&t.buli, &child_of_deleted, "list_sessions", json!({})).await.unwrap() == "[]");
+    rpc(&t.buli, "session.send", json!({ "id": child_of_deleted, "text": "still here" })).await;
+    wait_for("orphan answers", || journal(&t.buli, &child_of_deleted).iter().any(|r| r["payload"]["text"] == "Echo: still here")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_turn_can_start_a_session_through_the_tool() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    rpc(&t.buli, "session.send", json!({ "id": parent, "text": "[[start:Worker|do the work]]" })).await;
+    wait_for("parent turn", || turn_done(&t.buli, &parent)).await;
+    let child = t.buli.store.row("SELECT id FROM sessions WHERE parent_session_id = ?", &[json!(parent)]).unwrap().unwrap()["id"].as_str().unwrap().to_string();
+    assert_eq!(t.buli.session(&child).unwrap()["title"], "Worker");
+    assert!(journal(&t.buli, &parent).iter().any(|r| r["kind"] == "text" && r["payload"]["text"].as_str().is_some_and(|x| x.contains(&child))));
+    wait_for("child answers", || journal(&t.buli, &child).iter().any(|r| r["payload"]["text"] == "Echo: do the work")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn start_session_accepts_a_folder_inside_the_space() {
+    let t = boot().await;
+    let space = space_on_plain_folder(&t, "general").await.unwrap();
+    let parent = new_session(&t.buli, &first_section_of(&t.buli, &space), "Supervisor").await;
+    let api = plain_folder(t.dir.path()).join("services/api");
+
+    for folder in [json!("services/api"), json!(api)] {
+        let started = mcp_tool(&t.buli, &parent, "start_session", json!({ "title": "In api", "prompt": "go", "cwd": folder })).await.unwrap();
+        let child = serde_json::from_str::<Value>(&started).unwrap()["session_id"].as_str().unwrap().to_string();
+        assert_eq!(t.buli.session(&child).unwrap()["cwd"], api.to_string_lossy().as_ref());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn start_session_refuses_a_folder_outside_the_space() {
+    let t = boot().await;
+    let space = space_on_plain_folder(&t, "general").await.unwrap();
+    let parent = new_session(&t.buli, &first_section_of(&t.buli, &space), "Supervisor").await;
+    let outside = t.dir.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+
+    for escaping in [json!("../outside"), json!(outside)] {
+        let refused = mcp_tool(&t.buli, &parent, "start_session", json!({ "title": "Out", "prompt": "go", "cwd": escaping })).await.unwrap_err();
+        assert!(refused.contains("outside the space folder"), "{escaping}: {refused}");
+    }
+    assert_eq!(t.buli.store.scalar_i64("SELECT COUNT(*) FROM sessions WHERE parent_session_id = ?", &[json!(parent)]).unwrap(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn start_session_names_the_child_when_its_first_message_fails() {
+    let t = boot().await;
+    let space = space_on_plain_folder(&t, "general").await.unwrap();
+    let parent = new_session(&t.buli, &first_section_of(&t.buli, &space), "Supervisor").await;
+    std::fs::remove_dir_all(plain_folder(t.dir.path())).unwrap();
+
+    let refused = mcp_tool(&t.buli, &parent, "start_session", json!({ "title": "Doomed", "prompt": "go" })).await.unwrap_err();
+    let child = t.buli.store.row("SELECT id FROM sessions WHERE parent_session_id = ?", &[json!(parent)]).unwrap().unwrap()["id"].as_str().unwrap().to_string();
+    assert!(refused.contains(&format!("Session {child} was created but its first message failed")), "{refused}");
+    assert_eq!(status(&t.buli, &child), "error");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn calls_made_at_the_same_time_still_stop_at_six_live_children() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+
+    let calls: Vec<_> = (1..=10)
+        .map(|n| {
+            let (buli, parent) = (t.buli.clone(), parent.clone());
+            tokio::spawn(async move { mcp_tool(&buli, &parent, "start_session", json!({ "title": format!("Child {n}"), "prompt": "go" })).await })
+        })
+        .collect();
+    let mut started = 0;
+    for call in calls {
+        started += call.await.unwrap().is_ok() as i64;
+    }
+    assert_eq!(started, 6);
+    assert_eq!(t.buli.store.scalar_i64("SELECT COUNT(*) FROM sessions WHERE parent_session_id = ?", &[json!(parent)]).unwrap(), 6);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_from_a_child_keeps_the_draft_typed_in_its_parent() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let child = start_child(&t.buli, &parent, "Child", "go").await;
+    wait_for("child turn", || turn_done(&t.buli, &child)).await;
+    t.buli.draft_set(&parent, "half-written answer", &[]).unwrap();
+
+    assert_eq!(mcp_tool(&t.buli, &child, "send_message", json!({ "session_id": parent, "message": "done" })).await.unwrap(), "delivered");
+    wait_for("parent answers", || journal(&t.buli, &parent).iter().any(|r| r["payload"]["text"] == "Echo: done")).await;
+    assert_eq!(t.buli.draft_get(&parent).unwrap().0, "half-written answer");
 }
