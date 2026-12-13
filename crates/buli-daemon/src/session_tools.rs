@@ -124,7 +124,7 @@ impl Buli {
         let title = str_of(a, "title").ok_or_else(|| anyhow!("title is required"))?;
         let prompt = str_of(a, "prompt").ok_or_else(|| anyhow!("prompt is required"))?;
         let caller_id = caller["id"].as_str().unwrap_or_default();
-        let start_turn = ONE_START_AT_A_TIME.lock().await;
+        let start_lock = ONE_START_AT_A_TIME.lock().await;
         let live_children = self.store.scalar_i64("SELECT COUNT(*) FROM sessions WHERE parent_session_id = ? AND archived_at IS NULL AND status != 'done'", &[json!(caller_id)])?;
         if live_children >= MAX_LIVE_CHILDREN {
             bail!("{live_children} sessions started from this one are still live. Wait until one is done, or archive it, before starting another.");
@@ -135,7 +135,7 @@ impl Buli {
         let child_id = created["id"].as_str().unwrap_or_default();
         self.store.exec("UPDATE sessions SET parent_session_id = ? WHERE id = ?", &[json!(caller_id), json!(child_id)])?;
         self.changed();
-        drop(start_turn);
+        drop(start_lock);
         self.send_message(child_id, prompt, str_of(a, "background"), false)
             .await
             .map_err(|e| anyhow!("Session {child_id} was created but its first message failed: {e}. Send it again with send_message, or archive it."))?;
