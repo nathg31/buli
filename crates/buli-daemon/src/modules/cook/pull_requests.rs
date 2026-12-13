@@ -35,7 +35,7 @@ async fn live_details(ticket_dir: &Path, pr: &ShipPullRequest, refresh: bool) ->
             return Ok(details);
         }
     }
-    let details = pr_details(&ticket_dir.join(&pr.repo), &owner_and_repo(&pr.url)?, pr.number).await?;
+    let details = pr_details(ticket_dir, &owner_and_repo(&pr.url)?, pr.number).await?;
     store(&pr.url, Instant::now(), &details);
     Ok(details)
 }

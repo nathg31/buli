@@ -450,8 +450,14 @@ pub async fn pr_details(cwd: &Path, owner_and_repo: &str, number: u64) -> Result
     let fields = "title,state,isDraft,mergeable,reviewDecision,statusCheckRollup,reviewRequests,latestReviews,headRefOid,baseRefName,url";
     let out = run_in(cwd, "gh", &["pr", "view", &number, "--repo", owner_and_repo, "--json", fields]).await?;
     let v: Value = serde_json::from_str(&out).map_err(|e| anyhow!("gh returned something that is not JSON: {e}"))?;
-    let requested = v["reviewRequests"].as_array().into_iter().flatten().filter_map(|r| r["login"].as_str().or(r["slug"].as_str())).map(|login| json!({ "login": login, "state": "requested" }));
-    let reviewed = v["latestReviews"].as_array().into_iter().flatten().filter_map(|r| Some(json!({ "login": r["author"]["login"].as_str()?, "state": r["state"].as_str()?.to_lowercase() })));
+    let reviewed: Vec<Value> = v["latestReviews"].as_array().into_iter().flatten().filter_map(|r| Some(json!({ "login": r["author"]["login"].as_str()?, "state": r["state"].as_str()?.to_lowercase() }))).collect();
+    let requested = v["reviewRequests"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["login"].as_str().or(r["slug"].as_str()))
+        .filter(|login| !reviewed.iter().any(|r| r["login"] == *login))
+        .map(|login| json!({ "login": login, "state": "requested" }));
     Ok(json!({
         "title": v["title"],
         "state": v["state"],
@@ -459,7 +465,7 @@ pub async fn pr_details(cwd: &Path, owner_and_repo: &str, number: u64) -> Result
         "mergeable": v["mergeable"],
         "review_decision": v["reviewDecision"],
         "checks": check_list(&v),
-        "reviewers": requested.chain(reviewed).collect::<Vec<_>>(),
+        "reviewers": requested.chain(reviewed.iter().cloned()).collect::<Vec<_>>(),
         "head_sha": v["headRefOid"],
         "base": v["baseRefName"],
         "url": v["url"],

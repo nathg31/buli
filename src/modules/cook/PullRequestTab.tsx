@@ -37,13 +37,13 @@ export function PullRequestTab({ spaceId, ticket }: { spaceId: string; ticket: T
         </div>
       )}
       {cards.map((card) => (
-        <Card key={card.key} card={card} entry={liveOf(live.data, card)} loading={live.loading} />
+        <Card key={card.key} card={card} entry={liveOf(live.data, card)} loading={live.loading} queryError={live.error} />
       ))}
     </div>
   );
 }
 
-function Card({ card, entry, loading }: { card: PullRequestCard; entry: LivePullRequest | undefined; loading: boolean }) {
+function Card({ card, entry, loading, queryError }: { card: PullRequestCard; entry: LivePullRequest | undefined; loading: boolean; queryError: string | undefined }) {
   const details = entry?.details;
   const opened = card.opened;
   return (
@@ -85,9 +85,9 @@ function Card({ card, entry, loading }: { card: PullRequestCard; entry: LivePull
                   {shortSha(details.head_sha)} into {details.base}
                 </span>
               </>
-            ) : entry?.error ? (
+            ) : (entry?.error ?? queryError) ? (
               <span className="ck-badge bad" role="alert">
-                GitHub: {entry.error}
+                GitHub: {entry?.error ?? queryError}
               </span>
             ) : (
               <span className="ck-pr-muted">{loading ? "Reading from GitHub" : "No answer from GitHub"}</span>

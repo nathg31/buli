@@ -12,6 +12,7 @@
   ],
   "reviewRequests": [
     {"__typename": "User", "login": "reviewer-b"},
+    {"__typename": "User", "login": "reviewer-a"},
     {"__typename": "Team", "name": "Backend", "slug": "backend"}
   ],
   "latestReviews": [

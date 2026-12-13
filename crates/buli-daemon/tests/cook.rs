@@ -46,7 +46,6 @@ fn fake_gh_calls() -> &'static Path {
             std::fs::write(&script, body).unwrap();
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-            // SAFETY: set once, before any test starts a child process.
             unsafe {
                 std::env::set_var("PATH", format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default()));
                 std::env::set_var("BULI_CLAUDE_PROJECTS_DIR", dir.path().join("claude-projects"));
@@ -350,6 +349,8 @@ async fn a_folder_that_is_not_a_ticket_folder_is_refused() {
         assert!(error.contains("ticket folder name") || error.contains("has no .cook folder"), "{folder}: {error}");
         let error = rpc_err(&t.buli, "cook.addAction", json!({ "spaceId": t.space, "folder": folder, "kind": "edit_reply", "target": "x" })).await;
         assert!(error.contains("ticket folder name") || error.contains("has no .cook folder"), "{folder}: {error}");
+        let error = rpc_err(&t.buli, "cook.notifySession", json!({ "spaceId": t.space, "folder": folder, "sessionId": "any" })).await;
+        assert!(error.contains("ticket folder name") || error.contains("has no .cook folder"), "{folder}: {error}");
     }
     assert!(!t.space_folder.join("elsewhere/.cook/actions.json").exists());
 }
@@ -497,7 +498,6 @@ fn write_ship(t: &T, folder: &str, pull_requests: &[(&str, u64)]) {
     ship["pull_requests"] = pull_requests
         .iter()
         .map(|(repo, number)| {
-            std::fs::create_dir_all(t.workspace.join(folder).join(repo)).unwrap();
             let mut pull_request = template.clone();
             pull_request["repo"] = json!(repo);
             pull_request["number"] = json!(number);

@@ -144,7 +144,6 @@ test("PR: a card per pull request with what GitHub says, the CodeRabbit round an
 test("PR: a GitHub failure shows on its own card and the other card still loads", async ({ page }) => {
   const ship = JSON.parse(example("ship.json").replace("VOL-1234", "VOL-4000").replace("2026-12-13T11:20:00Z", "2026-12-15T11:20:00Z"));
   ship.pull_requests.push({ ...ship.pull_requests[0], repo: "aihub", number: 404, url: "https://github.com/volubileai/aihub/pull/404" });
-  mkdirSync(path.join(workspace, ticketWithFinding, "aihub"), { recursive: true });
   writeCook(ticketWithFinding, { "ship.json": JSON.stringify(ship, null, 2) });
   await openScreen(page);
   await screen(page).getByRole("option", { name: /VOL-4000/ }).click();
