@@ -363,13 +363,13 @@ export function SessionView({
                 >
                   <Check size={13} /> {ws.status === "done" ? "Reopen" : "Mark as done"}
                 </button>
-                {(ws.worktreePath || ws.repoPath) && (
+                {(ws.worktreePath || ws.cwd || ws.repoPath) && (
                   <button
                     className="menu-item"
                     role="menuitem"
                     onClick={() => {
                       setPopover(null);
-                      act(rpc("files.reveal", { abs: ws.worktreePath ?? ws.repoPath }), "Shown in Finder");
+                      act(rpc("files.reveal", { abs: ws.worktreePath ?? ws.cwd ?? ws.repoPath }), "Shown in Finder");
                     }}
                   >
                     <FolderSearch size={13} /> Show folder in Finder
@@ -844,7 +844,7 @@ function SessionDetails({ ws, family, FIcon, sectionName, stage, mode, onFamily,
   const changes = changesQ.data ?? [];
   const add = changes.reduce((n, f) => n + f.add, 0);
   const del = changes.reduce((n, f) => n + f.del, 0);
-  const folder = ws.workspace === "worktree" ? ws.worktreePath : ws.repoPath;
+  const folder = ws.workspace === "worktree" ? ws.worktreePath : ws.cwd ?? ws.repoPath;
   const cls = docked ? "sess-details docked" : "menu pop-right sess-details";
   return (
     <div className={cls} role={docked ? "complementary" : "dialog"} aria-label="Session details">
