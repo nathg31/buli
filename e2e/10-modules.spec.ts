@@ -34,9 +34,10 @@ test("Modules: turning Git Tree off in Settings removes it everywhere, Undo brin
   await expect(nav(page, /Issues & feedback/)).toBeVisible();
 
   const settings = await openModulesSettings(page);
-  // The four modules, all on.
-  await expect(settings.getByRole("switch")).toHaveCount(4);
+  // The five modules: four on, Services off until it is asked for.
+  await expect(settings.getByRole("switch")).toHaveCount(5);
   for (const name of ["IDE", "Git Tree", "Issues & feedback", "Notes"]) await expect(settings.getByRole("switch", { name, exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(settings.getByRole("switch", { name: "Services", exact: true })).toHaveAttribute("aria-checked", "false");
 
   await settings.getByRole("switch", { name: "Git Tree", exact: true }).click();
   await expect(toast(page)).toContainText("Git Tree turned off");
@@ -44,7 +45,7 @@ test("Modules: turning Git Tree off in Settings removes it everywhere, Undo brin
   await expect(settings.locator('[data-module="git"]')).toContainText("Sessions still commit, push and open pull requests.");
   // Behind the dialog the sidebar already follows, without a reload.
   await expect(nav(page, /Git Tree/)).toHaveCount(0);
-  expect((await snapshot()).settings.modules).toEqual({ ide: true, git: false, issues: true, todos: true });
+  expect((await snapshot()).settings.modules).toEqual({ ide: true, git: false, issues: true, todos: true, services: false });
 
   await toast(page).getByRole("button", { name: "Undo" }).click();
   await expect(settings.getByRole("switch", { name: "Git Tree", exact: true })).toHaveAttribute("aria-checked", "true");

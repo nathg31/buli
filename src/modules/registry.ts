@@ -3,10 +3,11 @@ import type { Family } from "../types";
 import { git } from "./git";
 import { ide } from "./ide";
 import { issues } from "./issues";
+import { services } from "./services";
 import { todos } from "./todos";
 import type { BuliModule } from "./types";
 
-export const allModules: BuliModule[] = [ide, git, issues, todos];
+export const allModules: BuliModule[] = [ide, git, issues, todos, services];
 
 /** The daemon fills in the default of the modules the user has not decided on. */
 export const moduleOn = (settings: Record<string, boolean> | undefined, id: string) => settings?.[id] !== false;

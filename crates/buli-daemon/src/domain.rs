@@ -35,7 +35,7 @@ impl Buli {
             &[],
         )?;
         let sessions = self.store.rows(
-            &format!("SELECT {SESSION_COLS}, sp.repo_path FROM sessions s JOIN sections c ON c.id = s.section_id JOIN spaces sp ON sp.id = c.space_id WHERE s.surface IS NULL ORDER BY s.updated_at DESC"),
+            &format!("SELECT {SESSION_COLS}, s.cwd, sp.repo_path FROM sessions s JOIN sections c ON c.id = s.section_id JOIN spaces sp ON sp.id = c.space_id WHERE s.surface IS NULL ORDER BY s.updated_at DESC"),
             &[],
         )?;
         let review_chats = self.store.rows(
@@ -740,7 +740,7 @@ fn normalize_list(list: &str) -> String {
     list.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
-fn folder_inside(space_folder: &Path, wanted: &str) -> Result<PathBuf> {
+pub(crate) fn folder_inside(space_folder: &Path, wanted: &str) -> Result<PathBuf> {
     let wanted = space_folder.join(crate::util::expand_home(wanted.trim()));
     if !wanted.is_dir() {
         bail!("Folder not found: {}", wanted.display());

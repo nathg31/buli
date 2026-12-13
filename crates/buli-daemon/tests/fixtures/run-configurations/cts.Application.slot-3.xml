@@ -1,0 +1,18 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="cts" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
+    <option name="ACTIVE_PROFILES" value="development" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/cts" />
+    <module name="cts" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="ai.volubile.cts.Application" />
+    <envs>
+      <env name="SERVER_PORT" value="8002" />
+      <env name="CTS_PLATFORM_URL" value="http://localhost:8083" />
+      <env name="CTS_AIHUB_URL" value="http://localhost:8004" />
+      <env name="CTS_API_URL" value="http://localhost:8005/api" />
+      <env name="SPRING_DATA_REDIS_DATABASE" value="4" />
+    </envs>
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

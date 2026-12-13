@@ -9,6 +9,7 @@ vi.mock("../modules/ide", () => ({ ide: fake("ide") }));
 vi.mock("../modules/git", () => ({ git: fake("git") }));
 vi.mock("../modules/issues", () => ({ issues: fake("issues") }));
 vi.mock("../modules/todos", () => ({ todos: fake("todos", { spaces: "all" }) }));
+vi.mock("../modules/services", () => ({ services: fake("services", { spaces: "all" }) }));
 
 function fake(id: string, extra: Partial<BuliModule> = {}): BuliModule {
   return { id, name: id, description: "", icon: (() => null) as unknown as BuliModule["icon"], Screen: () => null, nav: { label: id, slot: "tools" }, ...extra };
@@ -27,14 +28,15 @@ describe("which modules are on", () => {
   });
 
   it("a Development space gets the modules that are on, in the registry's order", () => {
-    expect(activeModules(undefined, dev).map((m) => m.id)).toEqual(["ide", "git", "issues", "todos"]);
-    expect(activeModules({ git: false }, dev).map((m) => m.id)).toEqual(["ide", "issues", "todos"]);
-    expect(activeModules({ ide: false, git: false, issues: false, todos: false }, dev)).toEqual([]);
+    expect(activeModules(undefined, dev).map((m) => m.id)).toEqual(["ide", "git", "issues", "todos", "services"]);
+    expect(activeModules({ git: false }, dev).map((m) => m.id)).toEqual(["ide", "issues", "todos", "services"]);
+    expect(activeModules({ ide: false, git: false, issues: false, todos: false, services: false }, dev)).toEqual([]);
   });
 
   it("other spaces get only the modules made for every space", () => {
-    expect(activeModules(undefined, general).map((m) => m.id)).toEqual(["todos"]);
-    expect(activeModules({ todos: false }, general)).toEqual([]);
+    expect(activeModules(undefined, general).map((m) => m.id)).toEqual(["todos", "services"]);
+    expect(activeModules({ todos: false }, general).map((m) => m.id)).toEqual(["services"]);
+    expect(activeModules({ todos: false, services: false }, general)).toEqual([]);
     const all = [fake("a"), fake("b", { spaces: "all" }), fake("c", { spaces: "dev" })];
     expect(activeModules(undefined, general, all).map((m) => m.id)).toEqual(["b"]);
     expect(activeModules(undefined, dev, all).map((m) => m.id)).toEqual(["a", "b", "c"]);

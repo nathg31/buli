@@ -5,7 +5,7 @@ use crate::util::{new_id, now_ms, str_of};
 use crate::{Core, Buli};
 use anyhow::{anyhow, bail, Result};
 use parking_lot::Mutex;
-use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -15,7 +15,7 @@ const KEEP_CHUNKS: i64 = 3000;
 
 struct EnvHandle {
     writer: Box<dyn Write + Send>,
-    killer: Box<dyn ChildKiller + Send + Sync>,
+    pid: Option<u32>,
     master: Box<dyn MasterPty + Send>,
     session_id: Option<String>,
 }
@@ -42,8 +42,8 @@ impl RunManager {
     }
 
     pub fn stop(&self, id: &str) {
-        if let Some(mut h) = self.envs.lock().remove(id) {
-            let _ = h.killer.kill();
+        if let Some(pid) = self.envs.lock().remove(id).and_then(|h| h.pid) {
+            unsafe { libc::killpg(pid as i32, libc::SIGKILL) };
         }
     }
 
@@ -93,7 +93,6 @@ impl Buli {
         let pid = child.process_id();
         let mut reader = pty.master.try_clone_reader().map_err(|e| anyhow!("pty reader: {e}"))?;
         let writer = pty.master.take_writer().map_err(|e| anyhow!("pty writer: {e}"))?;
-        let killer = child.clone_killer();
         let session_id = str_of(p, "sessionId").map(|s| s.to_string());
 
         self.store.exec(
@@ -112,7 +111,7 @@ impl Buli {
                 json!(now_ms()),
             ],
         )?;
-        self.runs.envs.lock().insert(id.clone(), EnvHandle { writer, killer, master: pty.master, session_id });
+        self.runs.envs.lock().insert(id.clone(), EnvHandle { writer, pid, master: pty.master, session_id });
 
         // Output pump (blocking read on its own thread).
         let buli = self.clone();
@@ -191,6 +190,10 @@ impl Buli {
         let cwd = self.session_cwd(&s);
         Ok(targets_in(&cwd))
     }
+}
+
+pub async fn port_listens(port: u16) -> bool {
+    tokio::time::timeout(std::time::Duration::from_millis(400), tokio::net::TcpStream::connect(("127.0.0.1", port))).await.map(|r| r.is_ok()).unwrap_or(false)
 }
 
 pub fn read_buli_yaml(dir: &Path) -> Option<serde_yaml::Value> {

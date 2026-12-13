@@ -1,0 +1,11 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="api" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
+    <option name="ACTIVE_PROFILES" value="development" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/api" />
+    <module name="api" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="ai.volubile.api.Application" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>
