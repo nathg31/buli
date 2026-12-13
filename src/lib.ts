@@ -237,7 +237,7 @@ export function groupTranscript(items: JournalItem[]): TranscriptBlock[] {
   for (const it of items) if (it.kind === "tool_result") results.set(it.payload.toolUseId, it);
   const isTool = (it: JournalItem) => {
     const name = String(it.payload.name ?? "");
-    return it.kind === "tool_use" && !hasOwnCard(name) && (!name.startsWith("mcp__buli__") || SIM_TOOL.test(name));
+    return it.kind === "tool_use" && name !== "EnterPlanMode" && !hasOwnCard(name) && (!name.startsWith("mcp__buli__") || SIM_TOOL.test(name));
   };
   // moreWork[i]: an action follows row i before anything else that stands on its own.
   const moreWork: boolean[] = new Array(items.length).fill(false);

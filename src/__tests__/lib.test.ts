@@ -93,6 +93,17 @@ describe("simulator steps", () => {
 });
 
 describe("groupTranscript", () => {
+  it("does not show the EnterPlanMode call as a step", () => {
+    const blocks = groupTranscript([
+      row(1, "user", { text: "plan it" }),
+      row(2, "tool_use", { id: "a", name: "EnterPlanMode", input: {} }),
+      row(3, "tool_result", { toolUseId: "a", isError: false }),
+      row(4, "tool_use", { id: "b", name: "Read", input: { file_path: "/r/x.ts" } }),
+    ]);
+    const tools = blocks.find((b) => b.type === "tools");
+    if (!tools || tools.type !== "tools") throw new Error("expected a tools block");
+    expect(tools.steps.map((s) => s.id)).toEqual(["b"]);
+  });
   it("collapses consecutive tool calls and attaches results", () => {
     const blocks = groupTranscript([
       row(1, "user", { text: "go" }),
