@@ -100,7 +100,6 @@ export interface Session {
   worktreeRemovedAt: number | null;
   /** Set when the session is archived: hidden from lists, read-only, restorable. */
   archivedAt: number | null;
-  /** The session that started this one, if any. */
   parentSessionId: string | null;
   /** Place in its section's list, ascending (set by dragging; new sessions go on top). */
   position: number;

@@ -330,7 +330,6 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE sessions ADD COLUMN position REAL NOT NULL DEFAULT 0;
     UPDATE sessions SET position = -updated_at;
     "#,
-    // 20: the session that started this one. Deleting the parent leaves the child alone.
     "ALTER TABLE sessions ADD COLUMN parent_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL;",
 ];
 
