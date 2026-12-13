@@ -8,7 +8,7 @@ const tickets = [summary("a", "build"), summary("b", "ship"), summary("c", "buil
 
 const finding = (id: string) => ({ id, severity: "🟡", location: "f:1", text: id, status: "fixed" as const, fix_sha: null });
 const thread = (id: string) => ({ id, path: "f", line: null, author: "x", severity: null, verdict: "later" as const, reason: "", fix_sha: null, reply: null, reply_posted: false });
-const detail = (extra: Partial<TicketDetail>): TicketDetail => ({ ...summary("a", "build"), errors: [], start: null, build: null, ship: null, triage: null, pending_actions: [], sessions: [], ...extra });
+const detail = (extra: Partial<TicketDetail>): TicketDetail => ({ ...summary("a", "build"), errors: [], start: null, build: null, ship: null, triage: null, pending_actions: [], sessions: [], repo_heads: {}, ...extra });
 const header = { version: 1, ticket: null, updated_at: "" };
 const repoWith = (repo: string, ...ids: string[]) => ({ repo, reviewed_sha: "", production_lines: 1, reviewers: [], findings: ids.map(finding) });
 

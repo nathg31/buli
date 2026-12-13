@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { rpc } from "../../api";
 import { ago } from "../../lib";
 import { useQuery } from "../../store";
+import { PullRequestTab } from "./PullRequestTab";
+import { ReviewTab } from "./ReviewTab";
 import { cookChanged, isStageFilter, pullRequestLabel, stageLabel, stages, tabCounts, tabs, ticketsInStage, type StageFilter, type TabId } from "./model";
 import type { Stage, TicketDetail, TicketSummary } from "./types";
 
@@ -12,12 +14,6 @@ interface Props {
   state: Record<string, unknown>;
   setState: (patch: Record<string, unknown>) => void;
 }
-
-const placeholders: Record<TabId, string> = {
-  review: "The self-review findings of each repo will show here.",
-  pr: "The pull requests of this ticket will show here.",
-  triage: "The review threads and your verdicts will show here.",
-};
 
 function StageChip({ stage }: { stage: Stage }) {
   return <span className={clsx("ck-stage", stage)}>{stage}</span>;
@@ -121,7 +117,9 @@ function Detail({ spaceId, summary }: { spaceId: string; summary: TicketSummary 
         ))}
       </div>
       <div className="ck-pane" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)?.label}>
-        <p className="ck-placeholder">{placeholders[tab]}</p>
+        {ticket && tab === "review" && <ReviewTab spaceId={spaceId} ticket={ticket} />}
+        {ticket && tab === "pr" && <PullRequestTab spaceId={spaceId} ticket={ticket} />}
+        {tab === "triage" && <p className="ck-placeholder">The review threads and your verdicts will show here.</p>}
       </div>
     </>
   );

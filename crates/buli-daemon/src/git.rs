@@ -415,11 +415,8 @@ pub async fn has_remote(cwd: &Path) -> bool {
     git(cwd, &["remote", "get-url", "origin"]).await.is_ok()
 }
 
-/// PR for the current branch, with its checks. `None` when there is no PR (or no remote / gh).
-pub async fn pr_status(cwd: &Path) -> Option<Value> {
-    let out = run_in(cwd, "gh", &["pr", "view", "--json", "number,state,url,title,isDraft,mergeable,statusCheckRollup"]).await.ok()?;
-    let v: Value = serde_json::from_str(&out).ok()?;
-    let checks: Vec<Value> = v["statusCheckRollup"]
+fn check_list(pr: &Value) -> Vec<Value> {
+    pr["statusCheckRollup"]
         .as_array()
         .cloned()
         .unwrap_or_default()
@@ -434,8 +431,39 @@ pub async fn pr_status(cwd: &Path) -> Option<Value> {
             };
             json!({ "name": name, "status": status, "url": c["detailsUrl"].as_str().or(c["targetUrl"].as_str()) })
         })
-        .collect();
-    Some(json!({ "number": v["number"], "state": v["state"], "url": v["url"], "title": v["title"], "draft": v["isDraft"], "mergeable": v["mergeable"], "checks": checks }))
+        .collect()
+}
+
+/// PR for the current branch, with its checks. `None` when there is no PR (or no remote / gh).
+pub async fn pr_status(cwd: &Path) -> Option<Value> {
+    let out = run_in(cwd, "gh", &["pr", "view", "--json", "number,state,url,title,isDraft,mergeable,statusCheckRollup"]).await.ok()?;
+    let v: Value = serde_json::from_str(&out).ok()?;
+    Some(json!({ "number": v["number"], "state": v["state"], "url": v["url"], "title": v["title"], "draft": v["isDraft"], "mergeable": v["mergeable"], "checks": check_list(&v) }))
+}
+
+pub async fn head_sha(cwd: &Path) -> Option<String> {
+    git(cwd, &["rev-parse", "HEAD"]).await.ok().map(|s| s.trim().to_string())
+}
+
+pub async fn pr_details(cwd: &Path, owner_and_repo: &str, number: u64) -> Result<Value> {
+    let number = number.to_string();
+    let fields = "title,state,isDraft,mergeable,reviewDecision,statusCheckRollup,reviewRequests,latestReviews,headRefOid,baseRefName,url";
+    let out = run_in(cwd, "gh", &["pr", "view", &number, "--repo", owner_and_repo, "--json", fields]).await?;
+    let v: Value = serde_json::from_str(&out).map_err(|e| anyhow!("gh returned something that is not JSON: {e}"))?;
+    let requested = v["reviewRequests"].as_array().into_iter().flatten().filter_map(|r| r["login"].as_str().or(r["slug"].as_str())).map(|login| json!({ "login": login, "state": "requested" }));
+    let reviewed = v["latestReviews"].as_array().into_iter().flatten().filter_map(|r| Some(json!({ "login": r["author"]["login"].as_str()?, "state": r["state"].as_str()?.to_lowercase() })));
+    Ok(json!({
+        "title": v["title"],
+        "state": v["state"],
+        "draft": v["isDraft"],
+        "mergeable": v["mergeable"],
+        "review_decision": v["reviewDecision"],
+        "checks": check_list(&v),
+        "reviewers": requested.chain(reviewed).collect::<Vec<_>>(),
+        "head_sha": v["headRefOid"],
+        "base": v["baseRefName"],
+        "url": v["url"],
+    }))
 }
 
 /// The GitHub CLI is installed and signed in.

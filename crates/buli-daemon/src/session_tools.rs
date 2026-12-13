@@ -66,6 +66,14 @@ pub fn session_tools() -> Value {
 }
 
 impl Buli {
+    pub async fn send_queued_message(self: &Arc<Self>, session_id: &str, message: &str) -> Result<bool> {
+        let queued = self.is_working(session_id)?;
+        let (draft_text, draft_attachments) = self.draft_get(session_id)?;
+        self.send_message_with(session_id, message, &[], &[], None, false, Some("queue")).await?;
+        self.draft_set(session_id, &draft_text, draft_attachments.as_array().map(Vec::as_slice).unwrap_or_default())?;
+        Ok(queued)
+    }
+
     pub async fn session_tool(self: &Arc<Self>, caller_id: &str, name: &str, a: &Value) -> Result<String> {
         let caller = self.session(caller_id)?;
         match name {
@@ -74,10 +82,7 @@ impl Buli {
                 let message = str_of(a, "message").ok_or_else(|| anyhow!("message is required"))?;
                 let target = self.session_in_family(&caller, a)?;
                 let target_id = target["id"].as_str().unwrap_or_default();
-                let queued = self.is_working(target_id)?;
-                let (draft_text, draft_attachments) = self.draft_get(target_id)?;
-                self.send_message_with(target_id, message, &[], &[], None, false, Some("queue")).await?;
-                self.draft_set(target_id, &draft_text, draft_attachments.as_array().map(Vec::as_slice).unwrap_or_default())?;
+                let queued = self.send_queued_message(target_id, message).await?;
                 Ok(if queued { "queued" } else { "delivered" }.into())
             }
             "list_events" => {

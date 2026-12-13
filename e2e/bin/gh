@@ -1,0 +1,11 @@
+#!/bin/sh
+if [ "$1" = "pr" ] && [ "$2" = "view" ] && [ "$4" = "--repo" ]; then
+  if [ "$3" = "404" ]; then
+    echo "GraphQL: Could not resolve to a PullRequest with the number of 404." >&2
+    exit 1
+  fi
+  cat "$(dirname "$0")/../../crates/buli-daemon/tests/fixtures/gh/pr-open.json"
+  exit 0
+fi
+echo "gh is not available in the end-to-end suite" >&2
+exit 1

@@ -1,0 +1,24 @@
+{
+  "title": "VOL-1234 Skip empty tags when filtering HTML",
+  "state": "OPEN",
+  "isDraft": false,
+  "mergeable": "MERGEABLE",
+  "reviewDecision": "REVIEW_REQUIRED",
+  "statusCheckRollup": [
+    {"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/volubileai/cts/actions/runs/1"},
+    {"__typename": "CheckRun", "name": "integration", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://github.com/volubileai/cts/actions/runs/2"},
+    {"__typename": "CheckRun", "name": "lint", "status": "IN_PROGRESS", "conclusion": "", "detailsUrl": "https://github.com/volubileai/cts/actions/runs/3"},
+    {"__typename": "StatusContext", "context": "ci/legacy", "state": "SUCCESS", "targetUrl": "https://ci.example.com/legacy"}
+  ],
+  "reviewRequests": [
+    {"__typename": "User", "login": "reviewer-b"},
+    {"__typename": "Team", "name": "Backend", "slug": "backend"}
+  ],
+  "latestReviews": [
+    {"author": {"login": "coderabbitai"}, "state": "COMMENTED"},
+    {"author": {"login": "reviewer-a"}, "state": "CHANGES_REQUESTED"}
+  ],
+  "headRefOid": "9e8d7c6b5a49382716059483726150493827160a",
+  "baseRefName": "main",
+  "url": "https://github.com/volubileai/cts/pull/1234"
+}
