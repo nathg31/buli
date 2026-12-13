@@ -494,6 +494,7 @@ impl Buli {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        let total_cost_before_process = if resumed && !ephemeral { self.store.row("SELECT COALESCE(SUM(cost_usd), 0) AS total FROM turns WHERE session_id = ? AND thread IS ?", &[json!(session_id), s["activeThread"].clone()])?.map_or(0.0, |r| r["total"].as_f64().unwrap_or(0.0)) } else { 0.0 };
         let mut child = cmd.spawn().map_err(|e| anyhow!("Could not start Claude Code ({bin}): {e}"))?;
         let mut stdin = child.stdin.take().ok_or_else(|| anyhow!("no stdin"))?;
         let stdout = child.stdout.take().ok_or_else(|| anyhow!("no stdout"))?;
@@ -547,7 +548,7 @@ impl Buli {
         let sid = session_id.to_string();
         tokio::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
-            let mut st = StreamState { background_tasks, ..StreamState::default() };
+            let mut st = StreamState { background_tasks, previous_total_cost: total_cost_before_process, ..StreamState::default() };
             let mut stopped = false;
             loop {
                 tokio::select! {
@@ -943,14 +944,17 @@ impl Buli {
                 let model = v["modelUsage"].as_object().and_then(|m| m.keys().next().cloned());
                 let status = if was_interrupt { "interrupted" } else if is_error { "error" } else { "success" };
                 let turn = self.ensure_turn(sid)?;
+                let reported_total_cost = v["total_cost_usd"].as_f64().unwrap_or(0.0);
+                let turn_cost = if reported_total_cost >= st.previous_total_cost { reported_total_cost - st.previous_total_cost } else { reported_total_cost };
+                st.previous_total_cost = reported_total_cost;
                 self.store.exec(
                     "UPDATE turns SET status = ?, ended_at = ?, cost_usd = ?, input_tokens = ?, output_tokens = ?, model = COALESCE(?, model) WHERE id = ?",
-                    &[json!(status), json!(now_ms()), json!(v["total_cost_usd"].as_f64().unwrap_or(0.0)), json!(input), json!(output), json!(model), json!(turn)],
+                    &[json!(status), json!(now_ms()), json!(turn_cost), json!(input), json!(output), json!(model), json!(turn)],
                 )?;
                 self.journal_append(
                     sid,
                     "result",
-                    json!({ "status": status, "durationMs": v["duration_ms"], "cost": v["total_cost_usd"], "turns": v["num_turns"] }),
+                    json!({ "status": status, "durationMs": v["duration_ms"], "cost": turn_cost, "turns": v["num_turns"] }),
                     None,
                     Some(&turn),
                 )?;
@@ -1334,10 +1338,11 @@ struct StreamState {
     fallback_idx: HashMap<String, i64>,
     last_flush: Instant,
     background_tasks: Arc<AtomicUsize>,
+    previous_total_cost: f64,
 }
 
 impl Default for StreamState {
     fn default() -> Self {
-        StreamState { msg_id: String::new(), blocks: HashMap::new(), streamed: HashSet::new(), fallback_idx: HashMap::new(), last_flush: Instant::now(), background_tasks: Arc::new(AtomicUsize::new(0)) }
+        StreamState { msg_id: String::new(), blocks: HashMap::new(), streamed: HashSet::new(), fallback_idx: HashMap::new(), last_flush: Instant::now(), background_tasks: Arc::new(AtomicUsize::new(0)), previous_total_cost: 0.0 }
     }
 }

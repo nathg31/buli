@@ -331,6 +331,20 @@ const MIGRATIONS: &[&str] = &[
     UPDATE sessions SET position = -updated_at;
     "#,
     "ALTER TABLE sessions ADD COLUMN parent_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL;",
+    r#"
+    CREATE TEMP TABLE new_turn_costs AS
+      SELECT id, CASE WHEN previous_cost IS NOT NULL AND cost_usd >= previous_cost THEN cost_usd - previous_cost ELSE cost_usd END AS turn_cost
+      FROM (
+        SELECT t.id, t.cost_usd,
+          (SELECT p.cost_usd FROM turns p WHERE p.session_id = t.session_id AND (p.started_at, p.id) < (t.started_at, t.id) AND p.thread IS t.thread AND p.cost_usd > 0
+           ORDER BY p.started_at DESC, p.id DESC LIMIT 1) AS previous_cost
+        FROM turns t
+      );
+    UPDATE turns SET cost_usd = (SELECT turn_cost FROM new_turn_costs WHERE new_turn_costs.id = turns.id);
+    UPDATE journal SET payload_json = json_set(payload_json, '$.cost', (SELECT cost_usd FROM turns WHERE turns.id = journal.turn_id))
+      WHERE kind = 'result' AND turn_id IN (SELECT id FROM turns);
+    DROP TABLE new_turn_costs;
+    "#,
 ];
 
 /// Marks a migration that rebuilds a table: it runs with foreign keys off, and is kept only if
@@ -656,6 +670,58 @@ mod tests {
         assert_eq!(s.row("SELECT color FROM spaces", &[]).unwrap().unwrap()["color"], "red");
         assert_eq!(s.scalar_i64("SELECT COUNT(*) FROM sections", &[]).unwrap(), 1);
         assert_eq!(s.scalar_i64("SELECT foreign_keys FROM pragma_foreign_keys", &[]).unwrap(), 1);
+    }
+
+    fn turn_costs_by_start(s: &Store, session_id: &str) -> Vec<f64> {
+        s.rows("SELECT cost_usd FROM turns WHERE session_id = ? ORDER BY started_at, id", &[json!(session_id)]).unwrap().iter().map(|r| r["costUsd"].as_f64().unwrap()).collect()
+    }
+
+    #[test]
+    fn migration_turns_running_totals_into_turn_costs() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        let s = Store { conn: Mutex::new(conn) };
+        s.migrate_with(&MIGRATIONS[..MIGRATIONS.len() - 1]).unwrap();
+        s.exec("INSERT INTO projects (id, name, created_at) VALUES ('p','P',1)", &[]).unwrap();
+        s.exec("INSERT INTO spaces (id, project_id, name, kind, created_at) VALUES ('s','p','App','general',1)", &[]).unwrap();
+        s.exec("INSERT INTO sections (id, space_id, title, stage, created_at) VALUES ('c','s','1.0','current',1)", &[]).unwrap();
+        for session in ["a", "b", "c"] {
+            s.exec("INSERT INTO sessions (id, section_id, title, provider_session_id, created_at, updated_at) VALUES (?,'c','T','u',1,1)", &[json!(session)]).unwrap();
+        }
+        let turns = [
+            ("a", "a1", 10, 0.5),
+            ("a", "a2", 20, 0.75),
+            ("a", "a2_stopped", 25, 0.0),
+            ("a", "a3", 30, 1.25),
+            ("a", "a4", 40, 0.25),
+            ("a", "a5", 50, 0.5),
+            ("a", "a6", 60, 0.5),
+            ("b", "b1", 15, 2.0),
+            ("b", "b2", 25, 3.0),
+            ("c", "c1", 10, 1.0),
+            ("c", "c2", 20, 2.0),
+            ("c", "c3", 30, 3.0),
+            ("c", "c_follow_up", 40, 0.5),
+            ("c", "c4", 50, 3.4),
+        ];
+        for (session, id, started_at, cost) in turns {
+            let thread = if id == "c_follow_up" { json!("thr_1") } else { Value::Null };
+            s.exec("INSERT INTO turns (id, session_id, started_at, cost_usd, thread) VALUES (?,?,?,?,?)", &[json!(id), json!(session), json!(started_at), json!(cost), thread]).unwrap();
+        }
+
+        s.exec("INSERT INTO journal (session_id, seq, ts, turn_id, kind, payload_json) VALUES ('a', 1, 1, 'a3', 'result', '{\"status\":\"success\",\"cost\":1.25}')", &[]).unwrap();
+        s.exec("INSERT INTO journal (session_id, seq, ts, turn_id, kind, payload_json) VALUES ('a', 2, 1, 'a3', 'text', '{\"cost\":1.25}')", &[]).unwrap();
+
+        s.migrate_with(MIGRATIONS).unwrap();
+        assert_eq!(turn_costs_by_start(&s, "a"), vec![0.5, 0.25, 0.0, 0.5, 0.25, 0.25, 0.0]);
+        assert_eq!(turn_costs_by_start(&s, "b"), vec![2.0, 1.0]);
+        let costs_of_c = turn_costs_by_start(&s, "c");
+        for (got, want) in costs_of_c.iter().zip([1.0, 1.0, 1.0, 0.5, 0.4]) {
+            assert!((got - want).abs() < 1e-9, "{costs_of_c:?}");
+        }
+        let journal = s.rows("SELECT kind, payload_json FROM journal WHERE session_id = 'a' ORDER BY seq", &[]).unwrap();
+        assert_eq!(journal[0]["payload"]["cost"], 0.5);
+        assert_eq!(journal[1]["payload"]["cost"], 1.25);
     }
 
     #[test]

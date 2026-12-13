@@ -182,6 +182,84 @@ async fn resume_in_a_new_process_keeps_context() {
     assert!(text.contains("remember the word kiwi"), "{text}");
 }
 
+fn finished_turn_costs(buli: &Core, sid: &str) -> Vec<f64> {
+    buli.store.rows("SELECT cost_usd FROM turns WHERE session_id = ? AND status != 'running' ORDER BY started_at, id", &[json!(sid)]).unwrap().iter().map(|r| r["costUsd"].as_f64().unwrap()).collect()
+}
+
+fn result_costs_in_journal(buli: &Core, sid: &str) -> Vec<f64> {
+    journal(buli, sid).iter().filter(|r| r["kind"] == "result").map(|r| r["payload"]["cost"].as_f64().unwrap()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_costs_what_it_added_to_the_process_total() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let sid = new_session(&t.buli, &section, "Cost").await;
+    for (n, text) in ["first", "second"].iter().enumerate() {
+        rpc(&t.buli, "session.send", json!({ "id": sid, "text": text })).await;
+        wait_for("turn end", || finished_turn_costs(&t.buli, &sid).len() == n + 1).await;
+    }
+    for costs in [finished_turn_costs(&t.buli, &sid), result_costs_in_journal(&t.buli, &sid)] {
+        assert_eq!(costs.len(), 2);
+        assert!((costs[0] - 0.0123).abs() < 1e-9, "{costs:?}");
+        assert!((costs[1] - 0.0123).abs() < 1e-9, "{costs:?}");
+    }
+    let usage = rpc(&t.buli, "usage.get", json!({})).await;
+    assert!((usage["month"]["cost"].as_f64().unwrap() - 0.0246).abs() < 1e-9, "{usage}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_follow_up_thread_costs_only_its_own_turns() {
+    let t = boot().await;
+    let (_space, section, _repo) = dev_space(&t).await;
+    let sid = rpc(&t.buli, "session.create", json!({ "sectionId": section, "title": "Cost in threads", "workspace": "worktree", "branch": "john/cost-in-threads" })).await["id"].as_str().unwrap().to_string();
+    t.buli.store.exec("UPDATE sessions SET phase = 'summary' WHERE id = ?", &[json!(sid)]).unwrap();
+    let follow_up = rpc(&t.buli, "thread.create", json!({ "sessionId": sid })).await["id"].as_str().unwrap().to_string();
+    let sends: [(&str, Option<&str>); 6] = [("main one", None), ("main two", None), ("main three", None), ("follow-up one", Some(&follow_up)), ("main four", None), ("follow-up two", Some(&follow_up))];
+    for (n, (text, thread)) in sends.iter().enumerate() {
+        rpc(&t.buli, "session.send", json!({ "id": sid, "text": text, "thread": thread })).await;
+        wait_for("turn end", || finished_turn_costs(&t.buli, &sid).len() == n + 1).await;
+    }
+    let costs = finished_turn_costs(&t.buli, &sid);
+    for cost in &costs {
+        assert!((cost - 0.0123).abs() < 1e-9, "{costs:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_reporting_less_than_what_is_stored_stores_the_reported_total() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let sid = new_session(&t.buli, &section, "Cost drift").await;
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "first" })).await;
+    wait_for("turn end", || finished_turn_costs(&t.buli, &sid).len() == 1).await;
+    t.buli.store.exec("UPDATE turns SET cost_usd = 5 WHERE session_id = ?", &[json!(sid)]).unwrap();
+    t.buli.agents.stop(&sid);
+    wait_for("process gone", || !t.buli.agents.is_alive(&sid)).await;
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "second" })).await;
+    wait_for("turn end", || finished_turn_costs(&t.buli, &sid).len() == 2).await;
+    let costs = finished_turn_costs(&t.buli, &sid);
+    assert!((costs[1] - 0.0246).abs() < 1e-9, "{costs:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_process_costs_only_its_own_turns() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let sid = new_session(&t.buli, &section, "Cost after restart").await;
+    for n in 1..=2 {
+        rpc(&t.buli, "session.send", json!({ "id": sid, "text": "before the restart" })).await;
+        wait_for("turn end", || finished_turn_costs(&t.buli, &sid).len() == n).await;
+    }
+    t.buli.agents.stop(&sid);
+    wait_for("process gone", || !t.buli.agents.is_alive(&sid)).await;
+    rpc(&t.buli, "session.send", json!({ "id": sid, "text": "after the restart" })).await;
+    wait_for("turn end", || finished_turn_costs(&t.buli, &sid).len() == 3).await;
+    let costs = finished_turn_costs(&t.buli, &sid);
+    assert!((costs[2] - 0.0123).abs() < 1e-9, "{costs:?}");
+    assert!((result_costs_in_journal(&t.buli, &sid)[2] - 0.0123).abs() < 1e-9);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn streaming_text_is_checkpointed_so_a_reload_sees_it() {
     let t = boot().await;
