@@ -72,7 +72,9 @@ impl Buli {
                 let target = self.session_in_family(&caller, a)?;
                 let target_id = target["id"].as_str().unwrap_or_default();
                 let queued = self.is_working(target_id)?;
+                let (draft_text, draft_attachments) = self.draft_get(target_id)?;
                 self.send_message_with(target_id, message, &[], &[], None, false, Some("queue")).await?;
+                self.draft_set(target_id, &draft_text, draft_attachments.as_array().map(Vec::as_slice).unwrap_or_default())?;
                 Ok(if queued { "queued" } else { "delivered" }.into())
             }
             "list_events" => {

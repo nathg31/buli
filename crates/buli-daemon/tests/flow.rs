@@ -1984,3 +1984,17 @@ async fn calls_made_at_the_same_time_still_stop_at_six_live_children() {
     assert_eq!(started, 6);
     assert_eq!(t.buli.store.scalar_i64("SELECT COUNT(*) FROM sessions WHERE parent_session_id = ?", &[json!(parent)]).unwrap(), 6);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_from_a_child_keeps_the_draft_typed_in_its_parent() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let child = start_child(&t.buli, &parent, "Child", "go").await;
+    wait_for("child turn", || turn_done(&t.buli, &child)).await;
+    t.buli.draft_set(&parent, "half-written answer", &[]).unwrap();
+
+    assert_eq!(mcp_tool(&t.buli, &child, "send_message", json!({ "session_id": parent, "message": "done" })).await.unwrap(), "delivered");
+    wait_for("parent answers", || journal(&t.buli, &parent).iter().any(|r| r["payload"]["text"] == "Echo: done")).await;
+    assert_eq!(t.buli.draft_get(&parent).unwrap().0, "half-written answer");
+}
