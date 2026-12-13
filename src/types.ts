@@ -297,7 +297,7 @@ export interface Snapshot {
   defaultAgent: string | null;
   usage: Usage;
   attentionCount: Record<string, number>;
-  settings: { theme: "light" | "dark"; ui: Record<string, unknown>; notifications: boolean; permissionMode: string; defaultModel: string; allowBypass: boolean; autoCompactWindow?: "auto" | number | null; /** Which modules are on, by id; a missing one is on. */ modules?: Record<string, boolean> };
+  settings: { theme: "light" | "dark"; ui: Record<string, unknown>; notifications: boolean; permissionMode: string; defaultModel: string; childDisallowedTools: string[]; allowBypass: boolean; autoCompactWindow?: "auto" | number | null; /** Which modules are on, by id; a missing one is on. */ modules?: Record<string, boolean> };
   daemon: { version: string; startedAt: number; dataDir: string; user: string; demo: boolean };
 }
 

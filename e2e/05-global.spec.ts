@@ -497,6 +497,15 @@ test("settings: theme, notifications and the background service", async ({ page 
   await expect(defaultModel).toHaveValue("opusplan");
   expect((await snapshot()).settings.defaultModel).toBe("opusplan");
 
+  const toolsLeftOut = st.getByRole("textbox", { name: "Tools left out of child sessions" });
+  await expect(toolsLeftOut).toHaveValue("");
+  await toolsLeftOut.fill("mcp__betterstack, mcp__playwright");
+  await toolsLeftOut.press("Enter");
+  await expect.poll(async () => (await snapshot()).settings.childDisallowedTools).toEqual(["mcp__betterstack", "mcp__playwright"]);
+  await toolsLeftOut.fill("");
+  await toolsLeftOut.press("Enter");
+  await expect.poll(async () => (await snapshot()).settings.childDisallowedTools).toEqual([]);
+
   const notif = st.getByRole("checkbox", { name: /Notify me when Claude finishes/ });
   await expect(notif).toBeChecked();
   await notif.click();
