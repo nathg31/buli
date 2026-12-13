@@ -608,6 +608,7 @@ test("Claude plans: ask for changes from Needs review, then approve in the sessi
   await send(page, "[[enterplan]]");
   await expect(mode).toHaveText("Plan");
   await idle(page);
+  await expect(page.locator(".tools-block")).toHaveCount(0);
 
   await send(page, "[[exitplan]]");
   const card = page.getByRole("group", { name: "Plan to approve" });
