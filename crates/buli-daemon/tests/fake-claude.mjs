@@ -57,6 +57,7 @@ const history = () => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split
 const out = (o) => process.stdout.write(JSON.stringify({ ...o, session_id: sessionId, uuid: crypto.randomUUID() }) + "\n");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DELAY = Number(process.env.FAKE_CLAUDE_DELAY ?? 15);
+let totalCostUsd = history().findLast((h) => h.type === "cost")?.total ?? 0;
 
 out({
   type: "system", subtype: "init", cwd: process.cwd(), model: arg("--model") ?? "fake", permissionMode: arg("--permission-mode") ?? "manual",
@@ -322,7 +323,9 @@ async function turn(text) {
     reply = "";
   }
   out({ type: "rate_limit_event", rate_limit_info: { status: "allowed", unifiedWindows: { five_hour: { utilization: 0.42, resetsAt: Math.floor(Date.now() / 1000) + 8000, status: "allowed" }, seven_day: { utilization: 0.63, resetsAt: Math.floor(Date.now() / 1000) + 300000, status: "allowed" } } } });
-  out({ type: "result", subtype, is_error: isError, result: reply, duration_ms: Date.now() - started, num_turns: 1, total_cost_usd: 0.0123, usage: { input_tokens: 1200, output_tokens: 340, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, modelUsage: { [arg("--model") ?? "fake"]: {} } });
+  totalCostUsd += 0.0123;
+  persist({ type: "cost", total: totalCostUsd });
+  out({ type: "result", subtype, is_error: isError, result: reply, duration_ms: Date.now() - started, num_turns: 1, total_cost_usd: totalCostUsd, usage: { input_tokens: 1200, output_tokens: 340, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, modelUsage: { [arg("--model") ?? "fake"]: {} } });
   turnAbort = null;
 }
 
