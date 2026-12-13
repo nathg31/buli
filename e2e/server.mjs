@@ -38,6 +38,7 @@ if (!fs.existsSync(bin)) {
 }
 const env = {
   ...process.env,
+  PATH: `${path.join(root, "e2e/bin")}:${process.env.PATH}`,
   BULI_DAEMON_PORT: String(PORT),
   BULI_DAEMON_TOKEN: "e2e",
   BULI_DAEMON_DATA_DIR: path.join(work, "data"),

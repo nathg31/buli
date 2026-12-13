@@ -99,4 +99,5 @@ export interface TicketDetail extends Omit<TicketSummary, "error"> {
   triage: TriageFile | null;
   pending_actions: Action[];
   sessions: LinkedSession[];
+  repo_heads: Record<string, string | null>;
 }

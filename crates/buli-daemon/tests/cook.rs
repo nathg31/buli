@@ -1,6 +1,7 @@
 use buli_daemon::{api::dispatch, Buli, Config, Core};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 struct T {
@@ -24,9 +25,47 @@ fn fixture(name: &str) -> String {
     std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cook").join(name)).unwrap()
 }
 
+fn fake_claude() -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fake-claude.mjs");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.to_string_lossy().to_string()
+}
+
+const MISSING_PULL_REQUEST: u64 = 999;
+
+fn fake_gh_calls() -> &'static Path {
+    static CALLS: OnceLock<(tempfile::TempDir, PathBuf)> = OnceLock::new();
+    &CALLS
+        .get_or_init(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/gh");
+            let calls = dir.path().join("calls.log");
+            let script = dir.path().join("gh");
+            let body = format!("#!/bin/sh\necho \"$3\" >> {calls}\nif [ \"$3\" = {missing} ]; then echo \"GraphQL: Could not resolve to a PullRequest with the number of $3.\" >&2; exit 1; fi\ncat {fixtures}/pr-open.json\n", calls = calls.display(), fixtures = fixtures.display(), missing = MISSING_PULL_REQUEST);
+            std::fs::write(&script, body).unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            unsafe {
+                std::env::set_var("PATH", format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default()));
+                std::env::set_var("BULI_CLAUDE_PROJECTS_DIR", dir.path().join("claude-projects"));
+                std::env::set_var("BULI_NO_OPEN", "1");
+                std::env::set_var("FAKE_CLAUDE_DELAY", "5");
+            }
+            (dir, calls)
+        })
+        .1
+}
+
+fn gh_calls_for(number: u64) -> usize {
+    std::fs::read_to_string(fake_gh_calls()).unwrap_or_default().lines().filter(|line| *line == number.to_string()).count()
+}
+
 async fn boot_in(workspace_inside_space: bool) -> T {
+    fake_gh_calls();
     let dir = tempfile::tempdir().unwrap();
-    let buli = Buli::open(&dir.path().join("data"), Config { token: "test-token".into(), claude_bin: Some("/usr/bin/true".into()), idle_secs: 900 }).unwrap();
+    let buli = Buli::open(&dir.path().join("data"), Config { token: "test-token".into(), claude_bin: Some(fake_claude()), idle_secs: 900 }).unwrap();
+    buli_daemon::server::serve(buli.clone(), 0).await.unwrap();
     let space_folder = dir.path().join("space").canonicalize_after_create();
     let workspace = if workspace_inside_space { space_folder.join("ws") } else { space_folder.clone() };
     std::fs::create_dir_all(&workspace).unwrap();
@@ -310,6 +349,8 @@ async fn a_folder_that_is_not_a_ticket_folder_is_refused() {
         assert!(error.contains("ticket folder name") || error.contains("has no .cook folder"), "{folder}: {error}");
         let error = rpc_err(&t.buli, "cook.addAction", json!({ "spaceId": t.space, "folder": folder, "kind": "edit_reply", "target": "x" })).await;
         assert!(error.contains("ticket folder name") || error.contains("has no .cook folder"), "{folder}: {error}");
+        let error = rpc_err(&t.buli, "cook.notifySession", json!({ "spaceId": t.space, "folder": folder, "sessionId": "any" })).await;
+        assert!(error.contains("ticket folder name") || error.contains("has no .cook folder"), "{folder}: {error}");
     }
     assert!(!t.space_folder.join("elsewhere/.cook/actions.json").exists());
 }
@@ -449,4 +490,188 @@ async fn nothing_to_list_for_a_space_without_a_folder() {
     let project = rpc(&t.buli, "project.create", json!({ "name": "Other" })).await["id"].as_str().unwrap().to_string();
     let bare = rpc(&t.buli, "space.create", json!({ "projectId": project, "name": "Bare", "kind": "general" })).await["id"].as_str().unwrap().to_string();
     assert_eq!(rpc(&t.buli, "cook.tickets", json!({ "spaceId": bare })).await, json!([]));
+}
+
+fn write_ship(t: &T, folder: &str, pull_requests: &[(&str, u64)]) {
+    let mut ship: Value = serde_json::from_str(&fixture("ship.json")).unwrap();
+    let template = ship["pull_requests"][0].clone();
+    ship["pull_requests"] = pull_requests
+        .iter()
+        .map(|(repo, number)| {
+            let mut pull_request = template.clone();
+            pull_request["repo"] = json!(repo);
+            pull_request["number"] = json!(number);
+            pull_request["url"] = json!(format!("https://github.com/volubileai/{repo}/pull/{number}"));
+            pull_request
+        })
+        .collect();
+    write_cook_file(t, folder, "ship.json", &ship.to_string());
+}
+
+async fn live_pull_requests(t: &T, folder: &str, refresh: bool) -> Value {
+    rpc(&t.buli, "cook.pullRequests", json!({ "spaceId": t.space, "folder": folder, "refresh": refresh })).await
+}
+
+#[tokio::test]
+async fn the_live_side_of_a_pull_request_is_read_with_gh_and_summed_up() {
+    let t = boot().await;
+    write_ship(&t, "VOL-1", &[("cts", 1301)]);
+
+    let live = live_pull_requests(&t, "VOL-1", false).await;
+    assert_eq!(live.as_array().unwrap().len(), 1);
+    assert_eq!((live[0]["repo"].clone(), live[0]["number"].clone(), live[0]["error"].clone()), (json!("cts"), json!(1301), Value::Null));
+    let details = &live[0]["details"];
+    assert_eq!(details["title"], "VOL-1234 Skip empty tags when filtering HTML");
+    assert_eq!((details["state"].clone(), details["draft"].clone(), details["mergeable"].clone(), details["review_decision"].clone()), (json!("OPEN"), json!(false), json!("MERGEABLE"), json!("REVIEW_REQUIRED")));
+    assert_eq!(details["head_sha"], "9e8d7c6b5a49382716059483726150493827160a");
+    assert_eq!(details["base"], "main");
+    let checks: Vec<(&str, &str)> = details["checks"].as_array().unwrap().iter().map(|c| (c["name"].as_str().unwrap(), c["status"].as_str().unwrap())).collect();
+    assert_eq!(checks, [("build", "pass"), ("integration", "fail"), ("lint", "running"), ("ci/legacy", "pass")]);
+    let reviewers: Vec<(&str, &str)> = details["reviewers"].as_array().unwrap().iter().map(|r| (r["login"].as_str().unwrap(), r["state"].as_str().unwrap())).collect();
+    assert_eq!(reviewers, [("reviewer-b", "requested"), ("backend", "requested"), ("coderabbitai", "commented"), ("reviewer-a", "changes_requested")]);
+}
+
+#[tokio::test]
+async fn gh_is_asked_once_a_minute_for_a_pull_request_unless_the_user_refreshes() {
+    let t = boot().await;
+    write_ship(&t, "VOL-1", &[("cts", 1302)]);
+    live_pull_requests(&t, "VOL-1", false).await;
+    live_pull_requests(&t, "VOL-1", false).await;
+    assert_eq!(gh_calls_for(1302), 1);
+    live_pull_requests(&t, "VOL-1", true).await;
+    assert_eq!(gh_calls_for(1302), 2);
+}
+
+#[tokio::test]
+async fn a_gh_failure_shows_on_its_own_pull_request_and_the_others_still_load() {
+    let t = boot().await;
+    write_ship(&t, "VOL-1", &[("cts", MISSING_PULL_REQUEST), ("aihub", 1303)]);
+
+    let live = live_pull_requests(&t, "VOL-1", false).await;
+    assert_eq!(live[0]["details"], Value::Null);
+    assert_eq!(live[0]["error"], "GraphQL: Could not resolve to a PullRequest with the number of 999.");
+    assert_eq!(live[1]["error"], Value::Null);
+    assert_eq!(live[1]["details"]["state"], "OPEN");
+
+    live_pull_requests(&t, "VOL-1", false).await;
+    assert_eq!(gh_calls_for(MISSING_PULL_REQUEST), 2, "a failure is not kept");
+}
+
+#[tokio::test]
+async fn a_pull_request_url_that_is_not_on_github_is_an_error_on_its_pull_request() {
+    let t = boot().await;
+    write_ship(&t, "VOL-1", &[("cts", 1304)]);
+    let ship = std::fs::read_to_string(t.workspace.join("VOL-1/.cook/ship.json")).unwrap();
+    write_cook_file(&t, "VOL-1", "ship.json", &ship.replace("https://github.com/", "https://gitlab.com/"));
+
+    let live = live_pull_requests(&t, "VOL-1", false).await;
+    assert_eq!(live[0]["error"], "Cannot read the GitHub repository from https://gitlab.com/volubileai/cts/pull/1304.");
+    assert_eq!(gh_calls_for(1304), 0);
+}
+
+#[tokio::test]
+async fn a_ticket_without_ship_json_has_no_live_pull_requests() {
+    let t = boot().await;
+    write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
+    assert_eq!(live_pull_requests(&t, "VOL-1", false).await, json!([]));
+}
+
+fn commit_in(dir: &Path, message: &str) -> String {
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").args(["-c", "user.name=T", "-c", "user.email=t@example.com"]).args(args).current_dir(dir).output().unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    std::fs::create_dir_all(dir).unwrap();
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", message]);
+    git(&["rev-parse", "HEAD"])
+}
+
+#[tokio::test]
+async fn the_ticket_gives_the_head_of_each_reviewed_repo_so_a_stale_review_shows() {
+    let t = boot().await;
+    let mut build: Value = serde_json::from_str(&fixture("build.json")).unwrap();
+    let cts_review = build["repos"][0].clone();
+    for other in ["aihub", "docs"] {
+        let mut review = cts_review.clone();
+        review["repo"] = json!(other);
+        build["repos"].as_array_mut().unwrap().push(review);
+    }
+    write_cook_file(&t, "VOL-1", "build.json", &build.to_string());
+    let first_head = commit_in(&t.workspace.join("VOL-1/cts"), "first");
+    std::fs::create_dir_all(t.workspace.join("VOL-1/docs")).unwrap();
+
+    let heads = ticket(&t, "VOL-1").await["repo_heads"].clone();
+    assert_eq!(heads, json!({ "cts": first_head, "aihub": null, "docs": null }));
+    assert_ne!(heads["cts"], build["repos"][0]["reviewed_sha"], "reviewed at another commit: stale");
+
+    let second_head = commit_in(&t.workspace.join("VOL-1/cts"), "second");
+    assert_ne!(second_head, first_head);
+    assert_eq!(ticket(&t, "VOL-1").await["repo_heads"]["cts"], second_head);
+}
+
+#[tokio::test]
+async fn a_ticket_without_build_json_has_no_repo_heads() {
+    let t = boot().await;
+    write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
+    assert_eq!(ticket(&t, "VOL-1").await["repo_heads"], json!({}));
+}
+
+fn journal_texts(t: &T, session: &str) -> Vec<String> {
+    t.buli.journal_list(session, 0).unwrap().iter().filter(|r| r["kind"] == "user").filter_map(|r| r["payload"]["text"].as_str().map(String::from)).collect()
+}
+
+async fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+    for _ in 0..400 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("timed out waiting for: {what}");
+}
+
+async fn new_session_in(t: &T, cwd: &str) -> String {
+    std::fs::create_dir_all(t.space_folder.join(cwd)).unwrap();
+    rpc(&t.buli, "session.create", json!({ "sectionId": t.section, "title": cwd, "cwd": cwd })).await["id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notifying_a_busy_session_queues_a_message_that_points_to_actions_json() {
+    let t = boot().await;
+    write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
+    let session = new_session_in(&t, "ws/VOL-1").await;
+    t.buli.send_message(&session, "[[slow]] one two three four five six seven eight nine ten eleven twelve", None, false).await.unwrap();
+    wait_for("the turn to run", || t.buli.is_working(&session).unwrap()).await;
+
+    rpc(&t.buli, "cook.notifySession", json!({ "spaceId": t.space, "folder": "VOL-1", "sessionId": session })).await;
+
+    assert_eq!(t.buli.store.scalar_i64("SELECT COUNT(*) FROM outbox WHERE session_id = ? AND state = 'held'", &[json!(session)]).unwrap(), 1);
+    wait_for("the message to reach the session", || journal_texts(&t, &session).iter().any(|text| text.contains(&format!("{}/.cook/actions.json", t.workspace.join("VOL-1").display())))).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notifying_an_idle_session_delivers_the_message_now() {
+    let t = boot().await;
+    write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
+    let session = new_session_in(&t, "ws/VOL-1/cts").await;
+
+    rpc(&t.buli, "cook.notifySession", json!({ "spaceId": t.space, "folder": "VOL-1", "sessionId": session })).await;
+
+    assert!(journal_texts(&t, &session).iter().any(|text| text.contains("let-him-cook")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_outside_the_ticket_folder_is_not_notified() {
+    let t = boot().await;
+    write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
+    new_session_in(&t, "ws/VOL-1").await;
+    let next_ticket = new_session_in(&t, "ws/VOL-10").await;
+    let elsewhere = new_session_in(&t, ".").await;
+    for session in [&next_ticket, &elsewhere] {
+        let error = rpc_err(&t.buli, "cook.notifySession", json!({ "spaceId": t.space, "folder": "VOL-1", "sessionId": session })).await;
+        assert_eq!(error, "That session does not work in this ticket folder.");
+        assert_eq!(journal_texts(&t, session), Vec::<String>::new());
+    }
 }
