@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { Blocks, Bot, ChartColumn, Check, FolderKanban, Power, RefreshCw, SlidersHorizontal, Terminal, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { rpc } from "../api";
-import { ago, dateLabel, tokens } from "../lib";
+import { ago, dateLabel, toolPrefixesFromText, tokens } from "../lib";
 import { allModules, moduleOn } from "../modules/registry";
 import { useQuery, useStore } from "../store";
 import { DEFAULT_WORKTREE_COPY, models, permissionModes, type AgentRow, type AgentStatus, type Integration, type Project } from "../types";
@@ -552,6 +552,7 @@ function GeneralPane() {
   const { snap, act } = useStore();
   const theme = snap.settings.theme;
   const [confirmQuit, setConfirmQuit] = useState(false);
+  const [toolsLeftOut, setToolsLeftOut] = useState(snap.settings.childDisallowedTools.join(", "));
   return (
     <div className="st-pane">
       <header className="st-head">
@@ -583,6 +584,25 @@ function GeneralPane() {
           </select>
         </div>
         <p className="rules-p">Sessions that already exist keep their own model.</p>
+      </div>
+
+      <div className="st-sub">
+        <h3>Tools left out of child sessions</h3>
+        <div className="ns-field">
+          <input
+            className="mono-input st-input"
+            value={toolsLeftOut}
+            onChange={(e) => setToolsLeftOut(e.target.value)}
+            onBlur={() => act(rpc("settings.set", { key: "childDisallowedTools", value: toolPrefixesFromText(toolsLeftOut) }))}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            placeholder="mcp__betterstack, mcp__playwright"
+            aria-label="Tools left out of child sessions"
+            spellCheck={false}
+            autoComplete="off"
+            autoCapitalize="off"
+          />
+        </div>
+        <p className="rules-p">Tool names or prefixes, separated by commas. A session started by another session gets them as disallowed tools, so their definitions stay out of its context. Other sessions keep every tool. Applies the next time a child's Claude starts.</p>
       </div>
 
       <div className="st-sub">

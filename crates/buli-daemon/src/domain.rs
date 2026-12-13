@@ -73,6 +73,7 @@ impl Buli {
                 "notifications": self.store.setting("notifications").unwrap_or(json!(true)),
                 "permissionMode": self.default_permission_mode(),
                 "defaultModel": self.default_model(),
+                "childDisallowedTools": self.child_disallowed_tools(),
                 "allowBypass": self.allow_bypass(),
                 "autoCompactWindow": self.auto_compact_window(),
                 "modules": self.modules_state(),
@@ -463,6 +464,10 @@ impl Buli {
 
     pub fn default_model(&self) -> String {
         self.store.setting("defaultModel").and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| "opusplan".into())
+    }
+
+    pub fn child_disallowed_tools(&self) -> Vec<String> {
+        self.store.setting("childDisallowedTools").and_then(|v| v.as_array().map(|tools| tools.iter().filter_map(|t| t.as_str().map(String::from)).collect())).unwrap_or_default()
     }
 
     /// Bypass skips every permission check, so it is offered only once turned on in Settings.

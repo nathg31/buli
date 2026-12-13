@@ -10,6 +10,8 @@
 //   [[env:NAME]] say whether the variable NAME is set, and its length
 //   [[off-phase]] ignore the phase instructions sent with this message
 //   [[bash:CMD]] ask permission for a Bash command (unless a rule or the mode allows it)
+//   [[argv]]   say the arguments this process was started with
+//   [[background]] start a background command that ends by itself, and a turn follows it
 // Phase instructions from Buli ("[Buli · phase: …]") make it produce that phase's artifacts.
 import fs from "node:fs";
 import path from "node:path";
@@ -79,6 +81,9 @@ async function mcp(method, params) {
   }
   return call(method, params);
 }
+
+const BACKGROUND_FINISHED = "[[background-finished]]";
+const BACKGROUND_TASK = { task_id: "bg1", run_id: "run-bg1", task_type: "local_bash", description: "Sleep then print marker in background", start_time: Date.now() };
 
 let turnAbort = null;
 const pendingControl = new Map();
@@ -212,7 +217,17 @@ async function phaseWork(text) {
 async function turn(text) {
   const started = Date.now();
   turnAbort = { aborted: false };
-  persist({ type: "user", message: { role: "user", content: text } });
+  if (text !== BACKGROUND_FINISHED) persist({ type: "user", message: { role: "user", content: text } });
+  if (text.includes("[[background]]")) {
+    out({ type: "system", subtype: "background_tasks_changed", tasks: [BACKGROUND_TASK] });
+    out({ type: "system", subtype: "task_started", task_id: BACKGROUND_TASK.task_id, run_id: BACKGROUND_TASK.run_id, description: BACKGROUND_TASK.description, is_backgrounded: true, task_type: "local_bash" });
+    setTimeout(() => { queue.push(BACKGROUND_FINISHED); drain(); }, Number(process.env.FAKE_CLAUDE_BACKGROUND_MS ?? 1500));
+  }
+  if (text === BACKGROUND_FINISHED) {
+    out({ type: "system", subtype: "task_updated", task_id: BACKGROUND_TASK.task_id, run_id: BACKGROUND_TASK.run_id, patch: { status: "completed", end_time: Date.now() } });
+    out({ type: "system", subtype: "task_notification", task_id: BACKGROUND_TASK.task_id, run_id: BACKGROUND_TASK.run_id, status: "completed", summary: `Background command "${BACKGROUND_TASK.description}" completed (exit code 0)` });
+    out({ type: "system", subtype: "background_tasks_changed", tasks: [] });
+  }
   let reply = "", isError = false, subtype = "success";
   try {
     if (text.includes("[[crash]]")) {
@@ -292,6 +307,10 @@ async function turn(text) {
       const [, title, prompt] = /\[\[start:([^|\]]+)\|([^\]]+)\]\]/.exec(text);
       const { result } = await buliTool("start_session", { title, prompt });
       reply = `Started ${result}`;
+    } else if (text.includes("[[argv]]")) {
+      reply = `Arguments: ${JSON.stringify(argv)}`;
+    } else if (text === BACKGROUND_FINISHED) {
+      reply = "Background command finished.";
     } else {
       reply = `Echo: ${text.replace(/\[\[[^\]]+\]\]/g, "").replace(/^\[Buli[^\n]*\n+/g, "").trim()}`;
     }

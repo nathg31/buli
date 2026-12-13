@@ -15,7 +15,7 @@ use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -34,6 +34,7 @@ struct Handle {
     /// Set when we stop the process on purpose: its exit must not be treated as a crash,
     /// and must not touch turns that a newer process may already own.
     quiet: Arc<AtomicBool>,
+    background_tasks: Arc<AtomicUsize>,
 }
 
 #[derive(Default)]
@@ -442,6 +443,10 @@ impl Buli {
                     with_sim
                 }) + &self.sentry_prompt(s["spaceId"].as_str().unwrap_or_default()).unwrap_or_default()
             }]);
+        let child_disallowed_tools = self.child_disallowed_tools();
+        if !s["parentSessionId"].is_null() && !child_disallowed_tools.is_empty() {
+            cmd.args(["--disallowedTools", &child_disallowed_tools.join(",")]);
+        }
         if ephemeral {
             // Claude Code's own ephemeral mode: no transcript on disk, so nothing to resume or to
             // find later. Safe mode leaves out CLAUDE.md, skills, plugins, hooks and the user's
@@ -498,7 +503,8 @@ impl Buli {
         let last_activity = Arc::new(AtomicI64::new(now_ms()));
         let interrupting = Arc::new(AtomicBool::new(false));
         let quiet = Arc::new(AtomicBool::new(false));
-        self.agents.procs.lock().insert(session_id.to_string(), Handle { tx: tx.clone(), last_activity: last_activity.clone(), interrupting: interrupting.clone(), quiet: quiet.clone() });
+        let background_tasks = Arc::new(AtomicUsize::new(0));
+        self.agents.procs.lock().insert(session_id.to_string(), Handle { tx: tx.clone(), last_activity: last_activity.clone(), interrupting: interrupting.clone(), quiet: quiet.clone(), background_tasks: background_tasks.clone() });
 
         // stderr: keep the tail for error reporting.
         let err_tail = Arc::new(Mutex::new(String::new()));
@@ -541,7 +547,7 @@ impl Buli {
         let sid = session_id.to_string();
         tokio::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
-            let mut st = StreamState::default();
+            let mut st = StreamState { background_tasks, ..StreamState::default() };
             let mut stopped = false;
             loop {
                 tokio::select! {
@@ -842,7 +848,7 @@ impl Buli {
     /// Close processes that have been idle for a while. Called periodically.
     pub fn reap_idle(&self) {
         let cutoff = now_ms() - (self.cfg.idle_secs as i64) * 1000;
-        let idle: Vec<String> = self.agents.procs.lock().iter().filter(|(_, h)| h.last_activity.load(Ordering::Relaxed) < cutoff).map(|(k, _)| k.clone()).collect();
+        let idle: Vec<String> = self.agents.procs.lock().iter().filter(|(_, h)| h.last_activity.load(Ordering::Relaxed) < cutoff && h.background_tasks.load(Ordering::Relaxed) == 0).map(|(k, _)| k.clone()).collect();
         for sid in idle {
             let running = self.store.scalar_i64("SELECT COUNT(*) FROM turns WHERE session_id = ? AND status = 'running'", &[json!(sid)]).unwrap_or(0) > 0;
             let waiting = self.store.scalar_i64("SELECT COUNT(*) FROM permission_requests WHERE session_id = ? AND status = 'pending'", &[json!(sid)]).unwrap_or(0) > 0;
@@ -868,6 +874,9 @@ impl Buli {
                     }),
                 );
                 self.emit(json!({ "type": "meta", "sessionId": sid }));
+            }
+            "system" if v["subtype"] == "background_tasks_changed" => {
+                st.background_tasks.store(v["tasks"].as_array().map_or(0, Vec::len), Ordering::Relaxed);
             }
             "system" if v["subtype"] == "status" => {
                 if let Some(mode_key) = v["permissionMode"].as_str().and_then(mode_key_of) {
@@ -959,7 +968,7 @@ impl Buli {
                 self.recompute_status(sid)?;
                 self.automation_finish(sid, if is_error { "failed" } else { "success" }, &text);
                 self.name_session_fallback(sid);
-                if !was_interrupt {
+                if !was_interrupt && (is_error || st.background_tasks.load(Ordering::Relaxed) == 0) {
                     self.send_turn_end_note_to_parent(sid, is_error, &text);
                 }
                 if self.release_outbox(sid, was_interrupt)? {
@@ -1324,10 +1333,11 @@ struct StreamState {
     streamed: HashSet<String>,
     fallback_idx: HashMap<String, i64>,
     last_flush: Instant,
+    background_tasks: Arc<AtomicUsize>,
 }
 
 impl Default for StreamState {
     fn default() -> Self {
-        StreamState { msg_id: String::new(), blocks: HashMap::new(), streamed: HashSet::new(), fallback_idx: HashMap::new(), last_flush: Instant::now() }
+        StreamState { msg_id: String::new(), blocks: HashMap::new(), streamed: HashSet::new(), fallback_idx: HashMap::new(), last_flush: Instant::now(), background_tasks: Arc::new(AtomicUsize::new(0)) }
     }
 }

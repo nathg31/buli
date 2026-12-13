@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, choiceQuestions, dateLabel, duration, findMarks, formatBytes, groupTranscript, joinAnswer, parseInline, parseMarkdown, relTime, slug, splitName, stepLabel, tokens, toolArg, toolLabel, waitingLabel } from "../lib";
+import { ago, choiceQuestions, dateLabel, duration, findMarks, formatBytes, groupTranscript, joinAnswer, parseInline, parseMarkdown, relTime, slug, splitName, stepLabel, tokens, toolArg, toolLabel, toolPrefixesFromText, waitingLabel } from "../lib";
 import type { JournalItem } from "../types";
 
 const row = (seq: number, kind: JournalItem["kind"], payload: unknown): JournalItem => ({ sessionId: "s", seq, ts: 0, kind, phase: null, revision: 1, payload });
@@ -294,6 +294,10 @@ describe("attachment names", () => {
     expect(splitName("login.tsx")).toEqual(["login.tsx", ""]);
     expect(splitName("Screenshot 2026-11-27 at 14.32.05.png")).toEqual(["Screenshot 2026-11-27 at 14.3", "2.05.png"]);
     expect(splitName("quarterly-revenue-final-v3.xlsx")).toEqual(["quarterly-revenue-final", "-v3.xlsx"]);
+  });
+  it("toolPrefixesFromText splits on commas and drops blanks", () => {
+    expect(toolPrefixesFromText("mcp__betterstack, mcp__playwright ,, ")).toEqual(["mcp__betterstack", "mcp__playwright"]);
+    expect(toolPrefixesFromText("  ")).toEqual([]);
   });
   it("formatBytes rounds like Finder", () => {
     expect(formatBytes(512)).toBe("512 B");

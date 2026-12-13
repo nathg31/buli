@@ -479,3 +479,7 @@ export function formatBytes(n: number): string {
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`;
   return `${(n / (1024 * 1024 * 1024)).toFixed(1).replace(/\.0$/, "")} GB`;
 }
+
+export function toolPrefixesFromText(text: string): string[] {
+  return text.split(",").map((prefix) => prefix.trim()).filter(Boolean);
+}

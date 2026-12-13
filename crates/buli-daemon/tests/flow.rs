@@ -2201,3 +2201,88 @@ async fn a_parent_is_told_when_its_child_crashes_in_a_turn() {
     let note = notes_received(&t.buli, &parent).remove(0);
     assert!(note.contains(&format!("\"Crashing child\" ({child}), outcome: error.\n\nLast text: Claude Code stopped: fake-claude: simulated crash")), "{note}");
 }
+
+fn arguments_of(buli: &Core, sid: &str) -> String {
+    journal(buli, sid).iter().filter_map(|r| r["payload"]["text"].as_str()).find(|text| text.starts_with("Arguments: ")).unwrap().to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tools_left_out_of_child_sessions_default_to_none_and_keep_what_was_set() {
+    let t = boot().await;
+    assert_eq!(rpc(&t.buli, "snapshot", json!({})).await["settings"]["childDisallowedTools"], json!([]));
+    rpc(&t.buli, "settings.set", json!({ "key": "childDisallowedTools", "value": ["mcp__betterstack", "mcp__playwright"] })).await;
+    assert_eq!(rpc(&t.buli, "snapshot", json!({})).await["settings"]["childDisallowedTools"], json!(["mcp__betterstack", "mcp__playwright"]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_session_starts_without_the_tools_left_out_and_other_sessions_keep_them() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let child_without_setting = start_child(&t.buli, &parent, "Child before", "[[argv]]").await;
+    replied(&t.buli, &child_without_setting, "Arguments: ").await;
+    assert!(!arguments_of(&t.buli, &child_without_setting).contains("--disallowedTools"));
+
+    rpc(&t.buli, "settings.set", json!({ "key": "childDisallowedTools", "value": ["mcp__betterstack", "mcp__playwright"] })).await;
+    let child = start_child(&t.buli, &parent, "Child after", "[[argv]]").await;
+    replied(&t.buli, &child, "Arguments: ").await;
+    assert!(arguments_of(&t.buli, &child).contains(r#""--disallowedTools","mcp__betterstack,mcp__playwright""#), "{}", arguments_of(&t.buli, &child));
+
+    let alone = new_session(&t.buli, &section, "Alone").await;
+    rpc(&t.buli, "session.send", json!({ "id": alone, "text": "[[argv]]" })).await;
+    replied(&t.buli, &alone, "Arguments: ").await;
+    assert!(!arguments_of(&t.buli, &alone).contains("--disallowedTools"));
+    wait_for("parent idle", || turn_done(&t.buli, &parent)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_note_while_a_background_command_runs_then_one_note_when_it_ends() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let child = start_child(&t.buli, &parent, "Background child", "[[background]] build it").await;
+
+    wait_for("first turn ended", || turn_done(&t.buli, &child) && kinds(&t.buli, &child).contains(&"result".to_string())).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(notes_received(&t.buli, &parent).len(), 0, "the command is still running");
+
+    wait_for("note", || notes_received(&t.buli, &parent).len() == 1).await;
+    let note = notes_received(&t.buli, &parent).remove(0);
+    assert!(note.contains("outcome: done.\n\nLast text: Background command finished.\n"), "{note}");
+    assert_eq!(kinds(&t.buli, &child).iter().filter(|k| *k == "result").count(), 2);
+    wait_for("parent idle", || turn_done(&t.buli, &parent)).await;
+    assert_eq!(notes_received(&t.buli, &parent).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_error_note_goes_out_even_while_a_background_command_runs() {
+    let t = boot().await;
+    let (_, section) = general_space(&t.buli).await;
+    let parent = new_session(&t.buli, &section, "Supervisor").await;
+    let child = start_child(&t.buli, &parent, "Failing background child", "[[background]] [[fail]]").await;
+
+    wait_for("note", || notes_received(&t.buli, &parent).len() == 1).await;
+    assert!(notes_received(&t.buli, &parent)[0].contains("outcome: error."));
+    assert_eq!(kinds(&t.buli, &child).iter().filter(|k| *k == "result").count(), 1, "the command is still running");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_process_is_kept_while_its_background_command_runs() {
+    init_env();
+    let dir = tempfile::tempdir().unwrap();
+    let buli = Buli::open(dir.path(), Config { token: "test-token".into(), claude_bin: Some(fake_bin()), idle_secs: 0 }).unwrap();
+    buli_daemon::server::serve(buli.clone(), 0).await.unwrap();
+    let (_, section) = general_space(&buli).await;
+    let parent = new_session(&buli, &section, "Supervisor").await;
+    let child = start_child(&buli, &parent, "Background child", "[[background]] build it").await;
+
+    wait_for("first turn ended", || turn_done(&buli, &child) && kinds(&buli, &child).contains(&"result".to_string())).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    buli.reap_idle();
+    assert!(buli.agents.is_alive(&child), "the command is still running");
+
+    wait_for("second turn ended", || kinds(&buli, &child).iter().filter(|k| *k == "result").count() == 2 && turn_done(&buli, &child)).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    buli.reap_idle();
+    assert!(!buli.agents.is_alive(&child), "nothing runs any more");
+}
