@@ -317,3 +317,29 @@ async fn the_module_is_off_until_the_user_turns_it_on() {
     rpc(&t.buli, "settings.set", json!({ "key": "modules", "value": { "services": false } })).await;
     assert!(rpc_err(&t.buli, "services.list", json!({ "spaceId": t.space })).await.contains("Services module is turned off"));
 }
+
+#[tokio::test]
+async fn turning_the_module_off_stops_every_started_service_and_leaves_session_runs_alone() {
+    let t = boot().await;
+    let first_port = free_port();
+    let second_port = free_port();
+    let ticket = write_ticket(&t.root, "VOL-1", 1, &[("api.xml", python_xml("api", first_port, "$PROJECT_DIR$/api")), ("worker.xml", python_xml("worker", second_port, "$PROJECT_DIR$/worker"))]);
+    write_fake_python(&ticket.join("api"));
+    write_fake_python(&ticket.join("worker"));
+    for name in ["api", "worker"] {
+        rpc(&t.buli, "services.start", json!({ "spaceId": t.space, "ticket": "VOL-1", "service": name })).await;
+    }
+    let snapshot = rpc(&t.buli, "snapshot", json!({})).await;
+    let section = snapshot["sections"].as_array().unwrap().iter().find(|s| s["familyId"] == t.space.as_str()).unwrap()["id"].as_str().unwrap().to_string();
+    let session = rpc(&t.buli, "session.create", json!({ "sectionId": section, "title": "Run" })).await["id"].as_str().unwrap().to_string();
+    let session_run = t.buli.env_start(&json!({ "cwd": t.root, "command": "sleep 300", "sessionId": session, "spaceId": t.space })).unwrap();
+    wait_until("both services to write their pid", || ["api", "worker"].iter().all(|name| ticket.join(name).join("sleep.pid").exists())).await;
+    let service_pids: Vec<i32> = ["api", "worker"].iter().map(|name| std::fs::read_to_string(ticket.join(name).join("sleep.pid")).unwrap().trim().parse().unwrap()).collect();
+
+    rpc(&t.buli, "settings.set", json!({ "key": "modules", "value": { "services": false } })).await;
+
+    wait_until("both services to end", || service_pids.iter().all(|pid| !is_alive(*pid))).await;
+    let remaining = rpc(&t.buli, "snapshot", json!({})).await["envs"].clone();
+    assert_eq!(remaining.as_array().unwrap().iter().map(|e| e["id"].clone()).collect::<Vec<_>>(), vec![session_run["id"].clone()]);
+    t.buli.env_stop(session_run["id"].as_str().unwrap()).unwrap();
+}
