@@ -82,7 +82,7 @@ async fn dispatch(buli: &Core, method: &str, p: &Value) -> Result<Value> {
             let workspace = need_workspace(buli, p)?;
             let folder = need(p, "folder")?;
             tickets::cook_dir(&workspace, folder)?;
-            buli.notify_ticket_session(&workspace.join(folder), need(p, "sessionId")?).await?;
+            buli.notify_ticket_session(&workspace.join(folder), need(p, "sessionId")?, p["ask"] == "triage").await?;
             json!({})
         }
         "cook.pullRequests" => {

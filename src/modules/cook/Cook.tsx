@@ -88,7 +88,7 @@ export function Cook({ spaceId, state, setState }: Props) {
 }
 
 function Detail({ spaceId, summary }: { spaceId: string; summary: TicketSummary }) {
-  const query = useQuery<TicketDetail>("cook.ticket", { spaceId, folder: summary.folder }, { live: false, reloadOn: cookChanged(spaceId) });
+  const query = useQuery<TicketDetail>("cook.ticket", { spaceId, folder: summary.folder }, { reloadOn: cookChanged(spaceId) });
   const [tab, setTab] = useState<TabId>("review");
   const [triageDrafts, setTriageDrafts] = useState<ThreadDrafts>({});
   const ticket = query.data;

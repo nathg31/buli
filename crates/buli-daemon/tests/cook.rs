@@ -665,6 +665,19 @@ async fn notifying_an_idle_session_delivers_the_message_now() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn asking_a_session_to_triage_sends_a_message_that_points_to_ship_json() {
+    let t = boot().await;
+    write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
+    let session = new_session_in(&t, "ws/VOL-1/cts").await;
+
+    rpc(&t.buli, "cook.notifySession", json!({ "spaceId": t.space, "folder": "VOL-1", "sessionId": session, "ask": "triage" })).await;
+
+    let ship_path = format!("{}/.cook/ship.json", t.workspace.join("VOL-1").display());
+    assert!(journal_texts(&t, &session).iter().any(|text| text.contains("Triage the open review threads") && text.contains(&ship_path)));
+    assert!(!journal_texts(&t, &session).iter().any(|text| text.contains("actions.json")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_session_outside_the_ticket_folder_is_not_notified() {
     let t = boot().await;
     write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
@@ -814,12 +827,39 @@ async fn a_gh_failure_shows_on_its_pull_request_and_the_other_pull_requests_stil
 }
 
 #[tokio::test]
+async fn an_answer_that_is_not_a_list_of_threads_is_not_kept() {
+    let t = boot().await;
+    write_ship(&t, "VOL-1", &[("cts", 9999), ("cts", 8888)]);
+
+    for _ in 0..2 {
+        let pull_requests = open_threads(&t, "VOL-1", false).await;
+        assert_eq!(pull_requests[0]["error"], "GraphQL: Could not resolve to a PullRequest with the number of 9999.");
+        assert_eq!(pull_requests[1]["error"], "GitHub answered without review threads");
+    }
+    assert_eq!(graphql_calls(&t, "VOL-1").len(), 4);
+}
+
+#[tokio::test]
+async fn a_pull_request_in_ship_json_but_not_in_triage_json_lists_its_threads_after_the_triaged_ones() {
+    let t = boot().await;
+    write_all_examples(&t, "VOL-1");
+    write_ship(&t, "VOL-1", &[("cts", 1234), ("aihub", 1234)]);
+
+    let pull_requests = open_threads(&t, "VOL-1", false).await;
+    assert_eq!(pull_requests.as_array().unwrap().len(), 2);
+    assert_eq!((pull_requests[0]["repo"].clone(), pull_requests[0]["threads"][0]["verdict"].clone()), (json!("cts"), json!("take")));
+    assert_eq!((pull_requests[1]["repo"].clone(), pull_requests[1]["error"].clone(), thread_ids(&pull_requests[1]).len()), (json!("aihub"), Value::Null, 3));
+    assert!(pull_requests[1]["threads"].as_array().unwrap().iter().all(|th| th["verdict"].is_null()));
+}
+
+#[tokio::test]
 async fn a_pull_request_whose_url_is_unknown_or_not_on_github_says_so() {
     let t = boot().await;
     write_all_examples(&t, "VOL-1");
     write_ship_at(&t, "VOL-1", "https://gitlab.com/acme/cts/pull/1234");
     let not_on_github = open_threads(&t, "VOL-1", false).await;
     assert_eq!(not_on_github[0]["error"], "Cannot read the GitHub repository from https://gitlab.com/acme/cts/pull/1234.");
+    assert_eq!(graphql_calls(&t, "VOL-1"), Vec::<String>::new());
 
     write_ship(&t, "VOL-1", &[("cts", 1)]);
     let not_in_ship = open_threads(&t, "VOL-1", false).await;
@@ -835,13 +875,14 @@ async fn a_ticket_without_ship_or_triage_has_no_threads() {
 }
 
 #[tokio::test]
-async fn an_action_the_skill_failed_shows_with_its_note_until_a_later_action_hits_the_same_target() {
+async fn an_action_the_skill_failed_shows_with_its_note_until_a_later_action_of_the_same_kind_hits_the_same_target() {
     let t = boot().await;
     write_all_examples(&t, "VOL-1");
     let actions = json!({ "version": 1, "actions": [
         { "id": "a1", "kind": "set_verdict", "target": "PRRT_1", "value": "take", "created_at": "2026-12-13T12:45:10Z" },
         { "id": "a2", "kind": "set_verdict", "target": "PRRT_2", "value": "take", "created_at": "2026-12-13T12:45:11Z" },
-        { "id": "a3", "kind": "edit_reply", "target": "PRRT_2", "value": "Done.", "created_at": "2026-12-13T12:45:12Z" }
+        { "id": "a3", "kind": "edit_reply", "target": "PRRT_2", "value": "Done.", "created_at": "2026-12-13T12:45:12Z" },
+        { "id": "a4", "kind": "set_verdict", "target": "PRRT_1", "value": "later", "created_at": "2026-12-13T12:45:13Z" }
     ] });
     let done = json!({ "version": 1, "ticket": "VOL-1234", "updated_at": "2026-12-13T12:46:02Z", "done": [
         { "id": "a1", "done_at": "2026-12-13T12:46:02Z", "result": "failed", "note": "target no longer exists" },
@@ -852,8 +893,8 @@ async fn an_action_the_skill_failed_shows_with_its_note_until_a_later_action_hit
     write_cook_file(&t, "VOL-1", "actions_done.json", &done.to_string());
 
     let detail = ticket(&t, "VOL-1").await;
-    assert_eq!(detail["failed_actions"], json!([{ "kind": "set_verdict", "target": "PRRT_1", "note": "target no longer exists" }]));
-    assert_eq!(detail["pending_actions"], json!([]));
+    assert_eq!(detail["failed_actions"], json!([{ "kind": "set_verdict", "target": "PRRT_2", "note": "target no longer exists" }]));
+    assert_eq!(detail["pending_actions"].as_array().unwrap().iter().map(|a| a["id"].clone()).collect::<Vec<_>>(), [json!("a4")]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

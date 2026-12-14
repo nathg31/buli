@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changesLabel, changesToSend, isWaitingForSession, lineLabel, shownReply, shownVerdict, threadsWithoutVerdict } from "../modules/cook/triage";
+import { changesLabel, changesToSend, isUntriaged, isWaitingForSession, lineLabel, shownReply, shownVerdict, withDraft } from "../modules/cook/triage";
 import type { Action, OpenThread, PullRequestThreads } from "../modules/cook/types";
 
 const thread = (id: string, extra: Partial<OpenThread> = {}): OpenThread => ({ id, author: "reviewer-a", path: "src/Filter.java", line: 12, excerpt: "", verdict: "later", severity: null, reason: null, fix_sha: null, reply: "Noted.", reply_posted: false, ...extra });
@@ -22,10 +22,6 @@ describe("the changes to send", () => {
 
   it("a value equal to the one on screen is no change", () => {
     expect(changesToSend(pullRequests, [], { t1: { verdict: "later", reply: "Noted." } })).toEqual([]);
-  });
-
-  it("a thread with no verdict takes its first verdict as a change", () => {
-    expect(changesToSend(pullRequests, [], { t2: { verdict: "not_taken" } })).toEqual([{ kind: "set_verdict", target: "t2", value: "not_taken" }]);
   });
 
   it("a reply cleared to nothing is a change to the empty text", () => {
@@ -60,15 +56,47 @@ describe("what a thread shows", () => {
     expect(isWaitingForSession(thread("t2"), [sentAction("edit_reply", "t1", "x")])).toBe(false);
   });
 
-  it("threads without a verdict are counted after the drafts and the sent changes", () => {
-    const pr = pullRequest(thread("t1", { verdict: null }), thread("t2", { verdict: null }), thread("t3"));
-    expect(threadsWithoutVerdict(pr, [], {})).toBe(2);
-    expect(threadsWithoutVerdict(pr, [sentAction("set_verdict", "t1", "take")], { t2: { verdict: "later" } })).toBe(0);
+  it("a thread is untriaged while the triage has no verdict for it", () => {
+    expect(isUntriaged(thread("t1", { verdict: null, reply: null }))).toBe(true);
+    expect(isUntriaged(thread("t1"))).toBe(false);
   });
 
   it("the place is the file name and the line, or a question mark", () => {
     expect(lineLabel(thread("t1"))).toBe("Filter.java:12");
     expect(lineLabel(thread("t1", { line: null }))).toBe("Filter.java:?");
+  });
+});
+
+describe("the drafts", () => {
+  const t1 = thread("t1");
+
+  it("a draft that differs from the thread is kept", () => {
+    expect(withDraft(t1, [], {}, { verdict: "take" })).toEqual({ t1: { verdict: "take" } });
+    expect(withDraft(t1, [], { t1: { verdict: "take" } }, { reply: "Done." })).toEqual({ t1: { verdict: "take", reply: "Done." } });
+  });
+
+  it("going back to the value of the thread drops the draft, so a verdict proposed later is not pending", () => {
+    const toggledBack = withDraft(t1, [], { t1: { verdict: "take" } }, { verdict: "later" });
+    expect(toggledBack).toEqual({});
+    expect(changesToSend([pullRequest(thread("t1", { verdict: "not_taken" }))], [], toggledBack)).toEqual([]);
+  });
+
+  it("going back drops only the value that went back", () => {
+    expect(withDraft(t1, [], { t1: { verdict: "take", reply: "Done." } }, { verdict: "later" })).toEqual({ t1: { reply: "Done." } });
+  });
+
+  it("typing the reply of the thread back drops the draft", () => {
+    expect(withDraft(t1, [], { t1: { reply: "Noted" } }, { reply: "Noted." })).toEqual({});
+  });
+
+  it("the value to go back to is the one already sent", () => {
+    const sent = [sentAction("set_verdict", "t1", "take")];
+    expect(withDraft(t1, sent, { t1: { verdict: "later" } }, { verdict: "take" })).toEqual({});
+    expect(withDraft(t1, sent, {}, { verdict: "later" })).toEqual({ t1: { verdict: "later" } });
+  });
+
+  it("the other threads keep their drafts", () => {
+    expect(withDraft(t1, [], { t2: { reply: "x" }, t1: { verdict: "take" } }, { verdict: "later" })).toEqual({ t2: { reply: "x" } });
   });
 });
 

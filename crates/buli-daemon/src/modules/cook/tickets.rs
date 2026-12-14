@@ -97,7 +97,7 @@ fn read_ticket(folder: &str, dir: &Path) -> Ticket {
     let failed_actions = actions
         .iter()
         .enumerate()
-        .filter(|(at, action)| !actions[at + 1..].iter().any(|later| later.target == action.target))
+        .filter(|(at, action)| !actions[at + 1..].iter().any(|later| later.target == action.target && later.kind == action.kind))
         .filter_map(|(_, action)| done.iter().find(|d| d.id == action.id && d.result == "failed").map(|d| FailedAction { kind: action.kind.clone(), target: action.target.clone(), note: d.note.clone() }))
         .collect();
 

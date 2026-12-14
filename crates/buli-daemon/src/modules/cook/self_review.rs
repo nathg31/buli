@@ -15,11 +15,15 @@ pub async fn repo_heads(ticket_dir: &Path, build: &BuildFile) -> Value {
 }
 
 impl Buli {
-    pub async fn notify_ticket_session(self: &Arc<Self>, ticket_dir: &Path, session_id: &str) -> Result<()> {
+    pub async fn notify_ticket_session(self: &Arc<Self>, ticket_dir: &Path, session_id: &str, ask_for_triage: bool) -> Result<()> {
         if !self.cook_sessions(ticket_dir)?.iter().any(|s| s["id"] == session_id) {
             bail!("That session does not work in this ticket folder.");
         }
-        let message = format!("Pending actions are waiting in {}/.cook/actions.json. Apply them as the let-him-cook skill says, before anything else.", ticket_dir.display());
+        let message = if ask_for_triage {
+            format!("Triage the open review threads of the pull requests in {}/.cook/ship.json, as the let-him-cook skill says, before anything else.", ticket_dir.display())
+        } else {
+            format!("Pending actions are waiting in {}/.cook/actions.json. Apply them as the let-him-cook skill says, before anything else.", ticket_dir.display())
+        };
         self.send_queued_message(session_id, &message).await?;
         Ok(())
     }

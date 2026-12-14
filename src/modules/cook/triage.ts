@@ -33,7 +33,16 @@ export const shownReply = (thread: OpenThread, sent: Action[], drafts: ThreadDra
 
 export const isWaitingForSession = (thread: OpenThread, sent: Action[]) => sent.some((a) => a.target === thread.id);
 
-export const threadsWithoutVerdict = (pullRequest: PullRequestThreads, sent: Action[], drafts: ThreadDrafts) => pullRequest.threads.filter((t) => shownVerdict(t, sent, drafts) === null).length;
+export const isUntriaged = (thread: OpenThread) => thread.verdict === null;
+
+export function withDraft(thread: OpenThread, sent: Action[], drafts: ThreadDrafts, patch: ThreadDraft): ThreadDrafts {
+  const draft = { ...drafts[thread.id], ...patch };
+  if (draft.verdict === sentVerdict(thread, sent)) delete draft.verdict;
+  if (draft.reply === sentReply(thread, sent)) delete draft.reply;
+  const others = { ...drafts };
+  delete others[thread.id];
+  return Object.keys(draft).length === 0 ? others : { ...others, [thread.id]: draft };
+}
 
 export function changesToSend(pullRequests: PullRequestThreads[], sent: Action[], drafts: ThreadDrafts): ActionToSend[] {
   const changes: ActionToSend[] = [];
