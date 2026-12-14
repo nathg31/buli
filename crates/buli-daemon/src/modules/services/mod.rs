@@ -3,7 +3,7 @@ mod tickets;
 
 use crate::api::need;
 use crate::domain::folder_inside;
-use crate::modules::{no_session_hook, no_snapshot, nothing_to_stop, Module, RpcFuture};
+use crate::modules::{no_session_hook, no_snapshot, Module, RpcFuture};
 use crate::run::port_listens;
 use crate::{Buli, Core};
 use anyhow::{anyhow, bail, Result};
@@ -44,8 +44,21 @@ pub static MODULE: Module = Module {
     snapshot: no_snapshot,
     before_session_create: no_session_hook,
     on_session_created: no_session_hook,
-    on_disable: nothing_to_stop,
+    on_disable: stop_started_services,
 };
+
+fn stop_started_services(buli: &Buli) {
+    let running_services = match buli.store.rows("SELECT id FROM environments WHERE kind = 'run' AND session_id IS NULL AND status = 'running'", &[]) {
+        Ok(rows) => rows,
+        Err(e) => return eprintln!("[buli-daemon] could not list the started services to stop: {e}"),
+    };
+    for service_env in running_services {
+        let id = service_env["id"].as_str().unwrap();
+        if let Err(e) = buli.env_stop(id) {
+            eprintln!("[buli-daemon] could not stop service {id}: {e}");
+        }
+    }
+}
 
 fn rpc<'a>(buli: &'a Core, method: &'a str, p: &'a Value) -> RpcFuture<'a> {
     Box::pin(dispatch(buli, method, p))
