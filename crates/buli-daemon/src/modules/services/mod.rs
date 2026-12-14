@@ -48,9 +48,15 @@ pub static MODULE: Module = Module {
 };
 
 fn stop_started_services(buli: &Buli) {
-    let running = buli.store.rows("SELECT id FROM environments WHERE kind = 'run' AND session_id IS NULL AND status = 'running'", &[]).unwrap_or_default();
-    for env in running {
-        let _ = buli.env_stop(env["id"].as_str().unwrap_or_default());
+    let running_services = match buli.store.rows("SELECT id FROM environments WHERE kind = 'run' AND session_id IS NULL AND status = 'running'", &[]) {
+        Ok(rows) => rows,
+        Err(e) => return eprintln!("Could not list the started services to stop: {e}"),
+    };
+    for service_env in running_services {
+        let id = service_env["id"].as_str().unwrap();
+        if let Err(e) = buli.env_stop(id) {
+            eprintln!("Could not stop service {id}: {e}");
+        }
     }
 }
 

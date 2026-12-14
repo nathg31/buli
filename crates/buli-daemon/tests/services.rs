@@ -339,7 +339,7 @@ async fn turning_the_module_off_stops_every_started_service_and_leaves_session_r
     rpc(&t.buli, "settings.set", json!({ "key": "modules", "value": { "services": false } })).await;
 
     wait_until("both services to end", || service_pids.iter().all(|pid| !is_alive(*pid))).await;
-    let remaining = rpc(&t.buli, "snapshot", json!({})).await["envs"].clone();
-    assert_eq!(remaining.as_array().unwrap().iter().map(|e| e["id"].clone()).collect::<Vec<_>>(), vec![session_run["id"].clone()]);
+    let running_envs_after_disable = rpc(&t.buli, "snapshot", json!({})).await["envs"].clone();
+    assert_eq!(running_envs_after_disable.as_array().unwrap().iter().map(|e| e["id"].clone()).collect::<Vec<_>>(), vec![session_run["id"].clone()]);
     t.buli.env_stop(session_run["id"].as_str().unwrap()).unwrap();
 }
