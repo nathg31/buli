@@ -6,6 +6,13 @@ use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Serialize)]
+pub struct FailedAction {
+    pub kind: String,
+    pub target: String,
+    pub note: Option<String>,
+}
+
+#[derive(Serialize)]
 pub struct Ticket {
     pub folder: String,
     pub key: Option<String>,
@@ -19,6 +26,7 @@ pub struct Ticket {
     pub ship: Option<ShipFile>,
     pub triage: Option<TriageFile>,
     pub pending_actions: Vec<Action>,
+    pub failed_actions: Vec<FailedAction>,
 }
 
 impl Ticket {
@@ -85,7 +93,13 @@ fn read_ticket(folder: &str, dir: &Path) -> Ticket {
     let mut errors = vec![];
     let (start, build, ship, triage) = (keep_or_report(start, &mut errors), keep_or_report(build, &mut errors), keep_or_report(ship, &mut errors), keep_or_report(triage, &mut errors));
     let actions = keep_or_report(actions, &mut errors).map(|file| file.actions).unwrap_or_default();
-    let done_ids: Vec<String> = keep_or_report(actions_done, &mut errors).map(|file| file.done.into_iter().map(|d| d.id).collect()).unwrap_or_default();
+    let done = keep_or_report(actions_done, &mut errors).map(|file| file.done).unwrap_or_default();
+    let failed_actions = actions
+        .iter()
+        .enumerate()
+        .filter(|(at, action)| !actions[at + 1..].iter().any(|later| later.target == action.target && later.kind == action.kind))
+        .filter_map(|(_, action)| done.iter().find(|d| d.id == action.id && d.result == "failed").map(|d| FailedAction { kind: action.kind.clone(), target: action.target.clone(), note: d.note.clone() }))
+        .collect();
 
     let headers: Vec<&FileHeader> = [start.as_ref().map(|f| &f.header), build.as_ref().map(|f| &f.header), ship.as_ref().map(|f| &f.header), triage.as_ref().map(|f| &f.header)].into_iter().flatten().collect();
     let pull_request_count = match (&ship, &start) {
@@ -101,7 +115,8 @@ fn read_ticket(folder: &str, dir: &Path) -> Ticket {
         pull_request_count,
         updated_at: headers.iter().map(|h| h.updated_at.clone()).max(),
         errors,
-        pending_actions: actions.into_iter().filter(|a| !done_ids.contains(&a.id)).collect(),
+        pending_actions: actions.into_iter().filter(|a| !done.iter().any(|d| d.id == a.id)).collect(),
+        failed_actions,
         start,
         build,
         ship,

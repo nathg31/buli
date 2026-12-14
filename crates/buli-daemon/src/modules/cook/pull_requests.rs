@@ -12,21 +12,26 @@ use std::time::{Duration, Instant};
 const CACHE_LIFETIME: Duration = Duration::from_secs(60);
 static CACHE: LazyLock<Mutex<HashMap<String, (Instant, Value)>>> = LazyLock::new(Default::default);
 
-fn cached(url: &str, now: Instant) -> Option<Value> {
+pub fn cached(url: &str, now: Instant) -> Option<Value> {
     CACHE.lock().get(url).filter(|(stored_at, _)| now.duration_since(*stored_at) < CACHE_LIFETIME).map(|(_, details)| details.clone())
 }
 
-fn store(url: &str, now: Instant, details: &Value) {
+pub fn store(url: &str, now: Instant, details: &Value) {
     CACHE.lock().insert(url.to_string(), (now, details.clone()));
 }
 
-fn owner_and_repo(url: &str) -> Result<String> {
+pub fn owner_and_name(url: &str) -> Result<(String, String)> {
     let path = url.strip_prefix("https://github.com/").unwrap_or_default();
     let mut parts = path.split('/');
     match (parts.next(), parts.next()) {
-        (Some(owner), Some(repo)) if !owner.is_empty() && !repo.is_empty() => Ok(format!("{owner}/{repo}")),
+        (Some(owner), Some(name)) if !owner.is_empty() && !name.is_empty() => Ok((owner.to_string(), name.to_string())),
         _ => bail!("Cannot read the GitHub repository from {url}."),
     }
+}
+
+fn owner_and_repo(url: &str) -> Result<String> {
+    let (owner, name) = owner_and_name(url)?;
+    Ok(format!("{owner}/{name}"))
 }
 
 async fn live_details(ticket_dir: &Path, pr: &ShipPullRequest, refresh: bool) -> Result<Value> {

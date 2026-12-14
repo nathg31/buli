@@ -1,3 +1,5 @@
+use buli_daemon::modules::cook::files::{read_file, TriageFile};
+use buli_daemon::modules::cook::{threads, tickets};
 use buli_daemon::{api::dispatch, Buli, Config, Core};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -42,7 +44,7 @@ fn fake_gh_calls() -> &'static Path {
             let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/gh");
             let calls = dir.path().join("calls.log");
             let script = dir.path().join("gh");
-            let body = format!("#!/bin/sh\necho \"$3\" >> {calls}\nif [ \"$3\" = {missing} ]; then echo \"GraphQL: Could not resolve to a PullRequest with the number of $3.\" >&2; exit 1; fi\ncat {fixtures}/pr-open.json\n", calls = calls.display(), fixtures = fixtures.display(), missing = MISSING_PULL_REQUEST);
+            let body = format!("#!/bin/sh\nif [ \"$1\" = api ]; then\n  echo \"$PWD $*\" >> {calls}\n  for arg in \"$@\"; do case \"$arg\" in n=*) number=${{arg#n=}};; esac; done\n  if [ ! -f {fixtures}/review-threads-$number.json ]; then echo \"GraphQL: Could not resolve to a PullRequest with the number of $number.\" >&2; exit 1; fi\n  cat {fixtures}/review-threads-$number.json\n  exit 0\nfi\necho \"$3\" >> {calls}\nif [ \"$3\" = {missing} ]; then echo \"GraphQL: Could not resolve to a PullRequest with the number of $3.\" >&2; exit 1; fi\ncat {fixtures}/pr-open.json\n", calls = calls.display(), fixtures = fixtures.display(), missing = MISSING_PULL_REQUEST);
             std::fs::write(&script, body).unwrap();
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -663,6 +665,19 @@ async fn notifying_an_idle_session_delivers_the_message_now() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn asking_a_session_to_triage_sends_a_message_that_points_to_ship_json() {
+    let t = boot().await;
+    write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
+    let session = new_session_in(&t, "ws/VOL-1/cts").await;
+
+    rpc(&t.buli, "cook.notifySession", json!({ "spaceId": t.space, "folder": "VOL-1", "sessionId": session, "ask": "triage" })).await;
+
+    let ship_path = format!("{}/.cook/ship.json", t.workspace.join("VOL-1").display());
+    assert!(journal_texts(&t, &session).iter().any(|text| text.contains("Triage the open review threads") && text.contains(&ship_path)));
+    assert!(!journal_texts(&t, &session).iter().any(|text| text.contains("actions.json")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_session_outside_the_ticket_folder_is_not_notified() {
     let t = boot().await;
     write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
@@ -674,4 +689,222 @@ async fn a_session_outside_the_ticket_folder_is_not_notified() {
         assert_eq!(error, "That session does not work in this ticket folder.");
         assert_eq!(journal_texts(&t, session), Vec::<String>::new());
     }
+}
+
+fn gh_fixture(name: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/gh").join(name)).unwrap()
+}
+
+fn review_threads_fixture() -> Value {
+    serde_json::from_str(&gh_fixture("review-threads-1234.json")).unwrap()
+}
+
+fn triage_threads_fixture() -> Vec<buli_daemon::modules::cook::files::Thread> {
+    let cook_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cook");
+    read_file::<TriageFile>(&cook_dir, "triage.json").unwrap().unwrap().pull_requests.remove(0).threads
+}
+
+fn graphql_calls(t: &T, folder: &str) -> Vec<String> {
+    let ticket_dir = format!("{} ", t.workspace.join(folder).display());
+    std::fs::read_to_string(fake_gh_calls()).unwrap_or_default().lines().filter_map(|line| line.strip_prefix(&ticket_dir)).map(String::from).collect()
+}
+
+async fn open_threads(t: &T, folder: &str, refresh: bool) -> Value {
+    let ticket = tickets::load_ticket(&t.workspace, folder).unwrap();
+    json!(threads::open_threads(&t.workspace.join(folder), &ticket, refresh).await)
+}
+
+fn write_ship_at(t: &T, folder: &str, url: &str) {
+    write_cook_file(t, folder, "ship.json", &fixture("ship.json").replace("https://github.com/volubileai/cts/pull/1234", url));
+}
+
+fn thread_ids(pull_request: &Value) -> Vec<&str> {
+    pull_request["threads"].as_array().unwrap().iter().map(|th| th["id"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn an_open_thread_takes_the_verdict_of_its_triage_thread() {
+    let joined = json!(threads::join_open_threads(&review_threads_fixture(), &triage_threads_fixture()).unwrap());
+    let ids: Vec<&str> = joined.as_array().unwrap().iter().map(|th| th["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["PRRT_kwDOExample0001", "PRRT_kwDOExample0002", "PRRT_kwDOExample0003"]);
+    assert_eq!(
+        joined[0],
+        json!({ "id": "PRRT_kwDOExample0001", "author": "coderabbitai", "path": "src/main/java/ai/example/HtmlFilter.java", "line": 48, "excerpt": "A page made only of empty tags still returns a blank line. Consider returning an empty string.",
+                "verdict": "take", "severity": "🟡", "reason": "A blank page returns a blank line", "fix_sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f001122334", "reply": "Done in 0f1e2d3.", "reply_posted": true })
+    );
+    assert_eq!((joined[1]["author"].clone(), joined[1]["line"].clone(), joined[1]["excerpt"].clone()), (json!("reviewer-a"), Value::Null, json!("Could the tag list be a constant? It is rebuilt on every call.")));
+    assert_eq!((joined[1]["verdict"].clone(), joined[1]["reply_posted"].clone()), (json!("later"), json!(false)));
+}
+
+#[test]
+fn an_open_thread_with_no_triage_thread_has_no_verdict() {
+    let joined = json!(threads::join_open_threads(&review_threads_fixture(), &triage_threads_fixture()).unwrap());
+    assert_eq!(joined[2]["author"], "reviewer-b");
+    for field in ["verdict", "severity", "reason", "fix_sha", "reply"] {
+        assert_eq!(joined[2][field], Value::Null, "{field}");
+    }
+    assert_eq!(joined[2]["reply_posted"], false);
+}
+
+#[test]
+fn a_thread_resolved_on_github_leaves_the_list_even_when_triage_has_it() {
+    let mut review_threads = review_threads_fixture();
+    review_threads["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"][1]["isResolved"] = json!(true);
+    let joined = json!(threads::join_open_threads(&review_threads, &triage_threads_fixture()).unwrap());
+    let ids: Vec<&str> = joined.as_array().unwrap().iter().map(|th| th["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["PRRT_kwDOExample0001", "PRRT_kwDOExample0003"]);
+}
+
+#[test]
+fn a_long_comment_is_cut_to_an_excerpt() {
+    let mut review_threads = review_threads_fixture();
+    review_threads["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"][0]["comments"]["nodes"][0]["body"] = json!("é".repeat(400));
+    let joined = json!(threads::join_open_threads(&review_threads, &[]).unwrap());
+    assert_eq!(joined[0]["excerpt"], format!("{}…", "é".repeat(300)));
+}
+
+#[test]
+fn an_answer_without_review_threads_is_an_error() {
+    let error = threads::join_open_threads(&json!({ "data": { "repository": { "pullRequest": null } } }), &[]).err().unwrap();
+    assert_eq!(error.to_string(), "GitHub answered without review threads");
+}
+
+#[tokio::test]
+async fn the_owner_and_name_of_the_pull_request_url_reach_the_query_and_its_open_threads_come_back() {
+    let t = boot().await;
+    write_all_examples(&t, "VOL-1");
+    write_ship_at(&t, "VOL-1", "https://github.com/acme-args/backend-cts/pull/1234");
+
+    let pull_requests = open_threads(&t, "VOL-1", false).await;
+    assert_eq!(pull_requests.as_array().unwrap().len(), 1);
+    assert_eq!((pull_requests[0]["repo"].clone(), pull_requests[0]["number"].clone(), pull_requests[0]["error"].clone()), (json!("cts"), json!(1234), Value::Null));
+    assert_eq!(thread_ids(&pull_requests[0]), ["PRRT_kwDOExample0001", "PRRT_kwDOExample0002", "PRRT_kwDOExample0003"]);
+    let calls = graphql_calls(&t, "VOL-1");
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].starts_with("api graphql -f query=query($o:String!,$r:String!,$n:Int!)") && calls[0].ends_with("-f o=acme-args -f r=backend-cts -F n=1234"), "{}", calls[0]);
+}
+
+#[tokio::test]
+async fn a_pull_request_without_triage_yet_lists_its_threads_from_ship_json_with_no_verdict() {
+    let t = boot().await;
+    write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
+    write_ship_at(&t, "VOL-1", "https://github.com/acme-ship-only/cts/pull/1234");
+
+    let pull_requests = open_threads(&t, "VOL-1", false).await;
+    assert_eq!(thread_ids(&pull_requests[0]).len(), 3);
+    assert!(pull_requests[0]["threads"].as_array().unwrap().iter().all(|th| th["verdict"].is_null()));
+}
+
+#[tokio::test]
+async fn threads_are_kept_for_a_minute_unless_the_user_refreshes() {
+    let t = boot().await;
+    write_all_examples(&t, "VOL-1");
+    write_ship_at(&t, "VOL-1", "https://github.com/acme-cache/cts/pull/1234");
+
+    open_threads(&t, "VOL-1", false).await;
+    open_threads(&t, "VOL-1", false).await;
+    assert_eq!(graphql_calls(&t, "VOL-1").len(), 1);
+    open_threads(&t, "VOL-1", true).await;
+    assert_eq!(graphql_calls(&t, "VOL-1").len(), 2);
+}
+
+#[tokio::test]
+async fn a_gh_failure_shows_on_its_pull_request_and_the_other_pull_requests_still_load() {
+    let t = boot().await;
+    let mut triage: Value = serde_json::from_str(&fixture("triage.json")).unwrap();
+    let mut missing_on_github = triage["pull_requests"][0].clone();
+    missing_on_github["number"] = json!(9999);
+    triage["pull_requests"].as_array_mut().unwrap().push(missing_on_github);
+    write_cook_file(&t, "VOL-1", "triage.json", &triage.to_string());
+    write_ship(&t, "VOL-1", &[("cts", 1234), ("cts", 9999)]);
+
+    let pull_requests = open_threads(&t, "VOL-1", false).await;
+    assert_eq!(pull_requests[0]["error"], Value::Null);
+    assert_eq!(thread_ids(&pull_requests[0]).len(), 3);
+    assert_eq!(pull_requests[1]["number"], 9999);
+    assert_eq!(pull_requests[1]["error"], "GraphQL: Could not resolve to a PullRequest with the number of 9999.");
+    assert_eq!(pull_requests[1]["threads"], json!([]));
+}
+
+#[tokio::test]
+async fn an_answer_that_is_not_a_list_of_threads_is_not_kept() {
+    let t = boot().await;
+    write_ship(&t, "VOL-1", &[("cts", 9999), ("cts", 8888)]);
+
+    for _ in 0..2 {
+        let pull_requests = open_threads(&t, "VOL-1", false).await;
+        assert_eq!(pull_requests[0]["error"], "GraphQL: Could not resolve to a PullRequest with the number of 9999.");
+        assert_eq!(pull_requests[1]["error"], "GitHub answered without review threads");
+    }
+    assert_eq!(graphql_calls(&t, "VOL-1").len(), 4);
+}
+
+#[tokio::test]
+async fn a_pull_request_in_ship_json_but_not_in_triage_json_lists_its_threads_after_the_triaged_ones() {
+    let t = boot().await;
+    write_all_examples(&t, "VOL-1");
+    write_ship(&t, "VOL-1", &[("cts", 1234), ("aihub", 1234)]);
+
+    let pull_requests = open_threads(&t, "VOL-1", false).await;
+    assert_eq!(pull_requests.as_array().unwrap().len(), 2);
+    assert_eq!((pull_requests[0]["repo"].clone(), pull_requests[0]["threads"][0]["verdict"].clone()), (json!("cts"), json!("take")));
+    assert_eq!((pull_requests[1]["repo"].clone(), pull_requests[1]["error"].clone(), thread_ids(&pull_requests[1]).len()), (json!("aihub"), Value::Null, 3));
+    assert!(pull_requests[1]["threads"].as_array().unwrap().iter().all(|th| th["verdict"].is_null()));
+}
+
+#[tokio::test]
+async fn a_pull_request_whose_url_is_unknown_or_not_on_github_says_so() {
+    let t = boot().await;
+    write_all_examples(&t, "VOL-1");
+    write_ship_at(&t, "VOL-1", "https://gitlab.com/acme/cts/pull/1234");
+    let not_on_github = open_threads(&t, "VOL-1", false).await;
+    assert_eq!(not_on_github[0]["error"], "Cannot read the GitHub repository from https://gitlab.com/acme/cts/pull/1234.");
+    assert_eq!(graphql_calls(&t, "VOL-1"), Vec::<String>::new());
+
+    write_ship(&t, "VOL-1", &[("cts", 1)]);
+    let not_in_ship = open_threads(&t, "VOL-1", false).await;
+    assert_eq!(not_in_ship[0]["error"], "ship.json has no url for cts #1234.");
+    assert_eq!(not_in_ship[0]["threads"], json!([]));
+}
+
+#[tokio::test]
+async fn a_ticket_without_ship_or_triage_has_no_threads() {
+    let t = boot().await;
+    write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
+    assert_eq!(rpc(&t.buli, "cook.threads", json!({ "spaceId": t.space, "folder": "VOL-1" })).await, json!([]));
+}
+
+#[tokio::test]
+async fn an_action_the_skill_failed_shows_with_its_note_until_a_later_action_of_the_same_kind_hits_the_same_target() {
+    let t = boot().await;
+    write_all_examples(&t, "VOL-1");
+    let actions = json!({ "version": 1, "actions": [
+        { "id": "a1", "kind": "set_verdict", "target": "PRRT_1", "value": "take", "created_at": "2026-12-13T12:45:10Z" },
+        { "id": "a2", "kind": "set_verdict", "target": "PRRT_2", "value": "take", "created_at": "2026-12-13T12:45:11Z" },
+        { "id": "a3", "kind": "edit_reply", "target": "PRRT_2", "value": "Done.", "created_at": "2026-12-13T12:45:12Z" },
+        { "id": "a4", "kind": "set_verdict", "target": "PRRT_1", "value": "later", "created_at": "2026-12-13T12:45:13Z" }
+    ] });
+    let done = json!({ "version": 1, "ticket": "VOL-1234", "updated_at": "2026-12-13T12:46:02Z", "done": [
+        { "id": "a1", "done_at": "2026-12-13T12:46:02Z", "result": "failed", "note": "target no longer exists" },
+        { "id": "a2", "done_at": "2026-12-13T12:46:03Z", "result": "failed", "note": "target no longer exists" },
+        { "id": "a3", "done_at": "2026-12-13T12:46:04Z", "result": "applied", "note": null }
+    ] });
+    write_cook_file(&t, "VOL-1", "actions.json", &actions.to_string());
+    write_cook_file(&t, "VOL-1", "actions_done.json", &done.to_string());
+
+    let detail = ticket(&t, "VOL-1").await;
+    assert_eq!(detail["failed_actions"], json!([{ "kind": "set_verdict", "target": "PRRT_2", "note": "target no longer exists" }]));
+    assert_eq!(detail["pending_actions"].as_array().unwrap().iter().map(|a| a["id"].clone()).collect::<Vec<_>>(), [json!("a4")]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notifying_a_session_keeps_the_draft_the_user_was_typing() {
+    let t = boot().await;
+    write_cook_file(&t, "VOL-1", "start.json", &fixture("start.json"));
+    let session = new_session_in(&t, "ws/VOL-1").await;
+    t.buli.draft_set(&session, "half a sentence", &[]).unwrap();
+
+    rpc(&t.buli, "cook.notifySession", json!({ "spaceId": t.space, "folder": "VOL-1", "sessionId": session })).await;
+
+    assert_eq!(t.buli.draft_get(&session).unwrap().0, "half a sentence");
 }
