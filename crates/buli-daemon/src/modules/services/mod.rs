@@ -50,12 +50,12 @@ pub static MODULE: Module = Module {
 fn stop_started_services(buli: &Buli) {
     let running_services = match buli.store.rows("SELECT id FROM environments WHERE kind = 'run' AND session_id IS NULL AND status = 'running'", &[]) {
         Ok(rows) => rows,
-        Err(e) => return eprintln!("Could not list the started services to stop: {e}"),
+        Err(e) => return eprintln!("[buli-daemon] could not list the started services to stop: {e}"),
     };
     for service_env in running_services {
         let id = service_env["id"].as_str().unwrap();
         if let Err(e) = buli.env_stop(id) {
-            eprintln!("Could not stop service {id}: {e}");
+            eprintln!("[buli-daemon] could not stop service {id}: {e}");
         }
     }
 }
