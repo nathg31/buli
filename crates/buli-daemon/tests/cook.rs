@@ -764,6 +764,15 @@ fn a_long_comment_is_cut_to_an_excerpt() {
 }
 
 #[test]
+fn a_coderabbit_comment_reads_as_text_without_its_markup_and_folded_details() {
+    let mut review_threads = review_threads_fixture();
+    let body = "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"major.svg\" alt=\"\"></picture> Major** · **Data Integrity**\n\n<details>\n<summary>Supported by static analysis</summary>\n\n```bash\ngh search code x\n```\n</details>\n\n**Saved messages may not reach CTS.**\n\nThe call is never awaited.";
+    review_threads["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"][0]["comments"]["nodes"][0]["body"] = json!(body);
+    let joined = json!(threads::join_open_threads(&review_threads, &[]).unwrap());
+    assert_eq!(joined[0]["excerpt"], "Major · Data Integrity Saved messages may not reach CTS. The call is never awaited.");
+}
+
+#[test]
 fn an_answer_without_review_threads_is_an_error() {
     let error = threads::join_open_threads(&json!({ "data": { "repository": { "pullRequest": null } } }), &[]).err().unwrap();
     assert_eq!(error.to_string(), "GitHub answered without review threads");
