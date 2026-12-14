@@ -4,10 +4,12 @@ use super::tickets::Ticket;
 use crate::git::run_in;
 use crate::util::truncate;
 use anyhow::{anyhow, Result};
+use regex::Regex;
 use futures_util::future::join_all;
 use serde::Serialize;
 use serde_json::Value;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::Instant;
 
 const COMMENT_EXCERPT_CHARS: usize = 300;
@@ -36,6 +38,12 @@ pub struct PullRequestThreads {
     pub threads: Vec<OpenThread>,
 }
 
+fn readable_text(comment_body: &str) -> String {
+    static MARKUP: OnceLock<Regex> = OnceLock::new();
+    let markup = MARKUP.get_or_init(|| Regex::new(r"(?s)<details>.*?</details>|<!--.*?-->|<[^>]*>|\*\*").unwrap());
+    markup.replace_all(comment_body, " ").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn review_thread_nodes(review_threads: &Value) -> Result<&Vec<Value>> {
     review_threads["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"].as_array().ok_or_else(|| anyhow!("GitHub answered without review threads"))
 }
@@ -52,7 +60,7 @@ pub fn join_open_threads(review_threads: &Value, triage_threads: &[Thread]) -> R
                 author: first_comment["author"]["login"].as_str().unwrap_or("ghost").to_string(),
                 path: node["path"].as_str().unwrap_or_default().to_string(),
                 line: node["line"].as_i64(),
-                excerpt: truncate(first_comment["body"].as_str().unwrap_or_default().trim(), COMMENT_EXCERPT_CHARS),
+                excerpt: truncate(&readable_text(first_comment["body"].as_str().unwrap_or_default()), COMMENT_EXCERPT_CHARS),
                 verdict: triaged.map(|t| t.verdict.clone()),
                 severity: triaged.and_then(|t| t.severity.clone()),
                 reason: triaged.map(|t| t.reason.clone()),
